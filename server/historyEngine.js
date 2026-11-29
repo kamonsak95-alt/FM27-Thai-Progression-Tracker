@@ -1,11 +1,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { encodeSnapshotAttributes } = require('./snapshotAttributes');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const UNIDENTIFIED_SAVE = 'UNIDENTIFIED';
 const unreadableHistory = new WeakSet();
+const sqliteFallback = new WeakSet();
 
 function getHistoryFilePath() {
   if (process.env.FM27_HISTORY_FILE) return process.env.FM27_HISTORY_FILE;
@@ -100,6 +101,20 @@ function migrateStore(store) {
 function loadHistoryStore() {
   ensureDataDir();
   const filePath = getHistoryFilePath();
+  if (process.env.FM27_HISTORY_SQLITE === '1') {
+    try {
+      return migrateStore(require('./historySqlite').loadSqliteHistory(filePath));
+    } catch (error) {
+      console.warn('SQLite history could not be opened; legacy history is read-only:', error.message);
+      const legacy = loadJsonHistory(filePath);
+      sqliteFallback.add(legacy);
+      return legacy;
+    }
+  }
+  return loadJsonHistory(filePath);
+}
+
+function loadJsonHistory(filePath) {
   if (!fs.existsSync(filePath)) {
     return { careers: [], snapshots: [] };
   }
@@ -116,6 +131,15 @@ function loadHistoryStore() {
 function saveHistoryStore(store) {
   ensureDataDir();
   const filePath = getHistoryFilePath();
+  if (process.env.FM27_HISTORY_SQLITE === '1') {
+    if (sqliteFallback.has(store)) return false;
+    try {
+      return require('./historySqlite').saveSqliteHistory(filePath, store);
+    } catch (error) {
+      console.error('Warning: could not write SQLite history:', error.message);
+      return false;
+    }
+  }
   const temporary = filePath + '.' + randomUUID() + '.tmp';
   try {
     if (unreadableHistory.has(store)) {
@@ -137,7 +161,7 @@ function saveHistoryStore(store) {
   }
 }
 
-function resolveCareer(store, meta = {}, staff = [], explicitRefCode = '') {
+function resolveCareer(store, meta = {}, staff = [], explicitRefCode = '', deferAutoCompactWrite = false) {
   if (explicitRefCode === UNIDENTIFIED_SAVE) return null;
   if (!store.careers) store.careers = [];
 
@@ -183,7 +207,7 @@ function resolveCareer(store, meta = {}, staff = [], explicitRefCode = '') {
       if (clubName && career.currentClub !== clubName) {
         career.currentClub = clubName;
         career.updatedAt = new Date().toISOString();
-        saveHistoryStore(store);
+        if (!deferAutoCompactWrite || !isAutoHistoryCompaction(career.refCode)) saveHistoryStore(store);
       }
     }
     return career;
@@ -196,7 +220,7 @@ function resolveCareer(store, meta = {}, staff = [], explicitRefCode = '') {
       if (clubName && career.currentClub !== clubName) {
         career.currentClub = clubName;
         career.updatedAt = new Date().toISOString();
-        saveHistoryStore(store);
+        if (!deferAutoCompactWrite || !isAutoHistoryCompaction(career.refCode)) saveHistoryStore(store);
       }
       return career;
     }
@@ -210,7 +234,7 @@ function resolveCareer(store, meta = {}, staff = [], explicitRefCode = '') {
       if (career.currentClub !== clubName) {
         career.currentClub = clubName;
         career.updatedAt = new Date().toISOString();
-        saveHistoryStore(store);
+        if (!deferAutoCompactWrite || !isAutoHistoryCompaction(career.refCode)) saveHistoryStore(store);
       }
       return career;
     } else if (matched.length > 1) {
@@ -292,13 +316,17 @@ function getHistorySaveGroups(store) {
 
 function listHistorySaves() {
   const store = loadHistoryStore();
+  const estimatesAvailable = process.env.FM27_HISTORY_SQLITE !== '1';
   return [...getHistorySaveGroups(store)].map(([refCode, { career, snapshots, latest }]) => ({
     refCode,
     manager: career?.managerName || latest.manager || '',
     club: latest.club || '',
     lastDate: latest.gameDate || '',
     rounds: snapshots.length,
-    bytes: snapshots.reduce((sum, snapshot) => sum + Buffer.byteLength(JSON.stringify(snapshot)), 0)
+    fullRounds: snapshots.filter(snapshot => !snapshot.compacted).length,
+    canAutoCompact: Boolean(career),
+    autoCompact: Boolean(career) && isAutoHistoryCompaction(refCode),
+    bytes: estimatesAvailable ? snapshots.reduce((sum, snapshot) => sum + Buffer.byteLength(JSON.stringify(snapshot)), 0) : null
   })).sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0) || b.lastDate.localeCompare(a.lastDate));
 }
 
@@ -310,6 +338,101 @@ function deleteSaveHistory(refCode, expectedRounds) {
   const removed = new Set(group.snapshots);
   store.snapshots = store.snapshots.filter(snapshot => !removed.has(snapshot));
   return saveHistoryStore(store) ? 'deleted' : 'failed';
+}
+
+function planHistoryCompaction(group) {
+  const ordered = [...group.snapshots].sort((a, b) => a.gameDate.localeCompare(b.gameDate));
+  const older = ordered.filter(round => !round.compacted).slice(0, -2);
+  const replacements = new Map(older.map(round => [round, { ...round, compacted: true, players: {} }]));
+  const firstCA = new Set();
+  const firstAttributes = new Set();
+  const firstAttributesWithBaseline = new Set();
+
+  for (const round of ordered) {
+    const compacted = replacements.get(round);
+    for (const [id, player] of Object.entries(round.players ?? {})) {
+      if (!player) continue;
+      const keepCA = !firstCA.has(id) && typeof player.ca === 'number' && player.ca > 0;
+      if (keepCA) firstCA.add(id);
+      const keepAttributes = player.attributeValues && !firstAttributes.has(id);
+      if (keepAttributes) firstAttributes.add(id);
+      const keepAttributesWithBaseline = player.attributeValues && firstCA.has(id) && !firstAttributesWithBaseline.has(id);
+      if (keepAttributesWithBaseline) firstAttributesWithBaseline.add(id);
+      if (compacted && (keepCA || keepAttributes || keepAttributesWithBaseline)) {
+        const { ca, attributeValues } = player;
+        compacted.players[id] = { ca, attributeValues };
+      }
+    }
+  }
+
+  const bytes = older.reduce((sum, round) => sum + Buffer.byteLength(JSON.stringify(round)) -
+    Buffer.byteLength(JSON.stringify(replacements.get(round))), 0);
+  const dates = [...new Set(older.map(round => round.gameDate))];
+  const token = createHash('sha256').update(JSON.stringify(ordered.map(round =>
+    [round.gameDate, round.id, round.timestamp, round.compacted, round.confirmedScan]))).digest('hex');
+  return { dates, bytes, token, replacements };
+}
+
+function previewHistoryCompaction(refCode) {
+  const group = getHistorySaveGroups(loadHistoryStore()).get(refCode);
+  if (!group) return null;
+  const { dates, bytes, token } = planHistoryCompaction(group);
+  return { dates, bytes: process.env.FM27_HISTORY_SQLITE === '1' ? null : bytes, token, canCompact: bytes > 0 };
+}
+
+function compactSaveHistory(refCode, expectedToken) {
+  const store = loadHistoryStore();
+  const group = getHistorySaveGroups(store).get(refCode);
+  if (!group) return 'missing';
+  const plan = planHistoryCompaction(group);
+  if (plan.token !== expectedToken) return 'changed';
+  if (plan.bytes <= 0) return 'unchanged';
+  store.snapshots = store.snapshots.map(round => plan.replacements.get(round) ?? round);
+  return saveHistoryStore(store) ? 'compacted' : 'failed';
+}
+
+function autoCompactionSettingsPath() {
+  return path.join(path.dirname(getHistoryFilePath()), 'history-auto-compact.json');
+}
+
+function loadAutoCompactionSettings(filePath) {
+  try {
+    const saved = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!Array.isArray(saved) || !saved.every(ref => typeof ref === 'string')) throw new Error('Invalid auto compaction settings');
+    return new Set(saved);
+  } catch (error) {
+    if (error.code === 'ENOENT') return new Set();
+    throw error;
+  }
+}
+
+function isAutoHistoryCompaction(refCode) {
+  try {
+    return loadAutoCompactionSettings(autoCompactionSettingsPath()).has(refCode);
+  } catch {
+    return false;
+  }
+}
+
+function setAutoHistoryCompaction(refCode, enabled) {
+  const store = loadHistoryStore();
+  if (!getHistorySaveGroups(store).get(refCode)?.career) return 'missing';
+  const filePath = autoCompactionSettingsPath();
+  const temporary = filePath + '.' + randomUUID() + '.tmp';
+  try {
+    const refs = loadAutoCompactionSettings(filePath);
+    if (refs.has(refCode) === enabled) return 'updated';
+    if (enabled) refs.add(refCode);
+    else refs.delete(refCode);
+    fs.writeFileSync(temporary, JSON.stringify([...refs]), { encoding: 'utf8', flag: 'wx' });
+    fs.renameSync(temporary, filePath);
+    return 'updated';
+  } catch (error) {
+    console.error('Warning: could not write auto compaction settings:', error.message);
+    return 'failed';
+  } finally {
+    if (fs.existsSync(temporary)) fs.rmSync(temporary, { force: true });
+  }
 }
 
 function isSnapshotMatchingSave(snapshot, targetKey, store = null) {
@@ -361,7 +484,7 @@ function isSnapshotMatchingSave(snapshot, targetKey, store = null) {
  * gameDateEstimated = true  → scanner date was unreliable; using last confirmed date as best guess.
  * gameDateEstimated = false → scanner date is accepted as-is.
  */
-function resolveEffectiveGameDate(meta, career = null, store = null) {
+function resolveEffectiveGameDate(meta, career = null, store = null, deferAutoCompactWrite = false) {
   if (!meta || !meta.gameDate) return meta ? meta.gameDate : null;
 
   // 1. Preserve original scanner date for auditability
@@ -412,7 +535,7 @@ function resolveEffectiveGameDate(meta, career = null, store = null) {
   if (career) {
     career.confirmedGameDate = rawDate;
     career.updatedAt = new Date().toISOString();
-    saveHistoryStore(store);
+    if (!deferAutoCompactWrite || !isAutoHistoryCompaction(career.refCode)) saveHistoryStore(store);
   }
 
   return meta.gameDate;
@@ -446,7 +569,7 @@ function confirmScanRoundDate(storeOrMeta, metaOrDate, confirmedDateOrPlayers, p
   // Always load latest store to prevent overwriting disk with a stale store reference
   const store = loadHistoryStore();
   const validDate = String(confirmedDate).trim();
-  const career = resolveCareer(store, meta, staff, refCode);
+  const career = resolveCareer(store, meta, staff, refCode, true);
   const saveKey = career ? career.refCode : (refCode || getSaveKey(meta.manager, meta.myClub));
 
   meta.gameDate = validDate;
@@ -458,12 +581,12 @@ function confirmScanRoundDate(storeOrMeta, metaOrDate, confirmedDateOrPlayers, p
   if (career) {
     career.confirmedGameDate = validDate;
     career.updatedAt = new Date().toISOString();
-    saveHistoryStore(store);
+    if (!isAutoHistoryCompaction(career.refCode)) saveHistoryStore(store);
   }
 
   // Save the snapshot for this confirmed date
   const confirmedScan = meta.managerConfirmedManually ? meta.generated : undefined;
-  const snapshot = saveSnapshot(validDate, players, meta.manager, meta.myClub, saveKey, staff, confirmedScan);
+  const snapshot = saveSnapshot(validDate, players, meta.manager, meta.myClub, saveKey, staff, confirmedScan, validDate);
   return { career, snapshot, gameDate: validDate };
 }
 
@@ -489,18 +612,24 @@ function buildSnapshotPlayerMap(players) {
  * Saves a new snapshot by gameDate and save/career.
  * Updates snapshot if CA/PA or player details changed on same game date.
  */
-function saveSnapshot(gameDate, players, manager = '', club = '', refCode = '', staff = [], confirmedScan) {
+function saveSnapshot(gameDate, players, manager = '', club = '', refCode = '', staff = [], confirmedScan, confirmedGameDate) {
   if (refCode === UNIDENTIFIED_SAVE) return null;
   const store = loadHistoryStore();
-  const career = resolveCareer(store, { manager, myClub: club }, staff, refCode);
+  const career = resolveCareer(store, { manager, myClub: club }, staff, refCode, true);
   const saveKey = career ? career.refCode : getSaveKey(manager, club, refCode);
   const careerId = career ? career.id : null;
+  const autoCompact = career && isAutoHistoryCompaction(saveKey);
+  const dateChanged = autoCompact && confirmedGameDate && career.confirmedGameDate !== confirmedGameDate;
+  if (dateChanged) {
+    career.confirmedGameDate = confirmedGameDate;
+    career.updatedAt = new Date().toISOString();
+  }
 
   const playerMap = buildSnapshotPlayerMap(players);
 
   // Check if snapshot for this gameDate and career already exists
   const existingIdx = store.snapshots.findIndex(s => {
-    return s.gameDate === gameDate && isSnapshotMatchingSave(s, saveKey, store);
+    return !s.compacted && s.gameDate === gameDate && isSnapshotMatchingSave(s, saveKey, store);
   });
 
   if (existingIdx >= 0) {
@@ -530,7 +659,7 @@ function saveSnapshot(gameDate, players, manager = '', club = '', refCode = '', 
     }
 
     if (isIdentical) {
-      return existing; // Truly identical, no disk write needed
+      return !dateChanged || saveHistoryStore(store) ? existing : null;
     }
   }
 
@@ -554,6 +683,13 @@ function saveSnapshot(gameDate, players, manager = '', club = '', refCode = '', 
   }
 
   store.snapshots.sort((a, b) => a.gameDate.localeCompare(b.gameDate));
+  if (autoCompact && existingIdx < 0) {
+    const group = getHistorySaveGroups(store).get(saveKey);
+    if (group?.latest === snapObj) {
+      const plan = planHistoryCompaction(group);
+      if (plan.bytes > 0) store.snapshots = store.snapshots.map(round => plan.replacements.get(round) ?? round);
+    }
+  }
   return saveHistoryStore(store) ? snapObj : null;
 }
 
@@ -562,13 +698,13 @@ function renameSnapshotDate(oldGameDate, newGameDate, manager = '', club = '', r
   const career = resolveCareer(store, { manager, myClub: club }, null, refCode);
   const targetKey = career ? career.id : getSaveKey(manager, club, refCode);
 
-  const oldSnapIdx = store.snapshots.findIndex(s => s.gameDate === oldGameDate && isSnapshotMatchingSave(s, targetKey, store));
+  const oldSnapIdx = store.snapshots.findIndex(s => !s.compacted && s.gameDate === oldGameDate && isSnapshotMatchingSave(s, targetKey, store));
   if (oldSnapIdx < 0) return null;
 
   const playerMap = Array.isArray(players) && players.length > 0 ? buildSnapshotPlayerMap(players) : null;
 
   // Check if a snapshot for newGameDate already exists for this save
-  const existingTargetIdx = store.snapshots.findIndex(s => s.gameDate === newGameDate && isSnapshotMatchingSave(s, targetKey, store));
+  const existingTargetIdx = store.snapshots.findIndex(s => !s.compacted && s.gameDate === newGameDate && isSnapshotMatchingSave(s, targetKey, store));
 
   if (existingTargetIdx >= 0 && existingTargetIdx !== oldSnapIdx) {
     // A snapshot for newGameDate already exists!
@@ -601,7 +737,7 @@ function renameSnapshotDate(oldGameDate, newGameDate, manager = '', club = '', r
   return snap;
 }
 
-function listSnapshots(manager = '', club = '', refCode = '', throughDate = '') {
+function listSnapshots(manager = '', club = '', refCode = '', throughDate = '', includeCompacted = false) {
   const store = loadHistoryStore();
   const career = resolveCareer(store, { manager, myClub: club }, null, refCode);
   const targetKey = career ? career.id : getSaveKey(manager, club, refCode);
@@ -609,7 +745,7 @@ function listSnapshots(manager = '', club = '', refCode = '', throughDate = '') 
     ? store.snapshots
     : store.snapshots.filter(s => isSnapshotMatchingSave(s, targetKey, store));
 
-  return filtered.filter(s => !throughDate || s.gameDate <= throughDate).map(s => ({
+  return filtered.filter(s => (includeCompacted || !s.compacted) && (!throughDate || s.gameDate <= throughDate)).map(s => ({
     id: s.id,
     gameDate: s.gameDate,
     timestamp: s.timestamp,
@@ -617,7 +753,8 @@ function listSnapshots(manager = '', club = '', refCode = '', throughDate = '') 
     club: s.club,
     saveKey: s.saveKey || getSaveKey(s.manager, s.club),
     careerId: s.careerId,
-    totalPlayers: s.totalPlayers
+    totalPlayers: s.totalPlayers,
+    ...(s.compacted ? { compacted: true } : {})
   }));
 }
 
@@ -626,7 +763,7 @@ function getSnapshot(gameDate, manager = '', club = '', refCode = '') {
   const career = resolveCareer(store, { manager, myClub: club }, null, refCode);
   const targetKey = career ? career.id : getSaveKey(manager, club, refCode);
   return store.snapshots.find(s => {
-    if (s.gameDate !== gameDate) return false;
+    if (s.compacted || s.gameDate !== gameDate) return false;
     return isSnapshotMatchingSave(s, targetKey, store);
   }) || null;
 }
@@ -785,6 +922,10 @@ module.exports = {
   loadHistoryStore,
   listHistorySaves,
   deleteSaveHistory,
+  previewHistoryCompaction,
+  compactSaveHistory,
+  setAutoHistoryCompaction,
+  isAutoHistoryCompaction,
   saveHistoryStore,
   computeSaveRefCode,
   getSaveKey,

@@ -16,6 +16,10 @@ const {
   loadHistoryStore,
   listHistorySaves,
   deleteSaveHistory,
+  previewHistoryCompaction,
+  compactSaveHistory,
+  setAutoHistoryCompaction,
+  isAutoHistoryCompaction,
   computeSaveRefCode,
   resolveCareer,
   resolveEffectiveGameDate,
@@ -137,8 +141,9 @@ function syncDumpWithCareer(dump) {
     });
     return;
   }
-  const career = resolveCareer(store, dump.meta, dump.staff);
-  resolveEffectiveGameDate(dump.meta, career, store);
+  const career = resolveCareer(store, dump.meta, dump.staff, '', true);
+  resolveEffectiveGameDate(dump.meta, career, store, true);
+  if (career && isAutoHistoryCompaction(career.refCode)) return career.refCode;
 }
 
 function getOrLoadDump() {
@@ -158,7 +163,9 @@ function getOrLoadDump() {
         cachedDump.meta.manager,
         cachedDump.meta.myClub,
         cachedRefCode,
-        cachedDump.staff
+        cachedDump.staff,
+        undefined,
+        cachedDump.meta.dateStatus === 'confirmed' ? cachedDump.meta.gameDate : undefined
       );
     }
   }
@@ -323,15 +330,32 @@ const server = http.createServer(async (req, res) => {
       }
       if (isHistory) {
         getOrLoadDump();
-        if (!change) return sendJson(res, 200, { saves: listHistorySaves(), activeRef: cachedRefCode });
-        const { refCode, rounds } = change;
-        if (typeof refCode !== 'string' || !Number.isSafeInteger(rounds) || rounds < 1) throw new TypeError('Invalid history request');
-        if (refCode === cachedRefCode) return sendJson(res, 409, { error: 'ลบประวัติเซฟที่กำลังใช้งานไม่ได้' });
-        const result = deleteSaveHistory(refCode, rounds);
-        if (result === 'missing' || result === 'changed') {
+        if (!change) {
+          if (query.ref === undefined) return sendJson(res, 200, { saves: listHistorySaves(), activeRef: cachedRefCode });
+          if (typeof query.ref !== 'string') throw new TypeError('Invalid history reference');
+          const preview = previewHistoryCompaction(query.ref);
+          return sendJson(res, preview ? 200 : 404, preview || { error: 'ไม่พบประวัติเซฟนี้' });
+        }
+        const { refCode, rounds, action, token, enabled } = change;
+        if (action === 'auto-compact') {
+          if (typeof refCode !== 'string' || typeof enabled !== 'boolean') throw new TypeError('Invalid auto compaction setting');
+          const result = setAutoHistoryCompaction(refCode, enabled);
+          if (result === 'missing') return sendJson(res, 409, { error: 'ยังไม่พบรหัสเซฟที่จะตั้งค่าลดขนาดอัตโนมัติ' });
+          if (result === 'failed') return sendJson(res, 500, { error: 'บันทึกการตั้งค่าไม่สำเร็จ ลองตรวจพื้นที่ว่างในไดรฟ์ที่เก็บประวัติ' });
+          return sendJson(res, 200, { ok: true });
+        }
+        const compact = action === 'compact';
+        const validAction = compact ? typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)
+          : (action === undefined || action === 'delete') && Number.isSafeInteger(rounds) && rounds > 0;
+        if (typeof refCode !== 'string' || !validAction) throw new TypeError('Invalid history request');
+        if (!compact && refCode === cachedRefCode) return sendJson(res, 409, { error: 'ลบประวัติเซฟที่กำลังใช้งานไม่ได้' });
+        const result = compact ? compactSaveHistory(refCode, token) : deleteSaveHistory(refCode, rounds);
+        if (result === 'missing' || result === 'changed' || result === 'unchanged') {
           return sendJson(res, 409, { error: 'ประวัติเซฟเปลี่ยนไป กรุณาเปิดรายการใหม่' });
         }
-        if (result === 'failed') return sendJson(res, 500, { error: 'ลบประวัติเซฟไม่สำเร็จ' });
+        if (result === 'failed') return sendJson(res, 500, {
+          error: compact ? 'ลดขนาดประวัติไม่สำเร็จ ลองตรวจพื้นที่ว่างในไดรฟ์ที่เก็บประวัติ' : 'ลบประวัติเซฟไม่สำเร็จ'
+        });
         cachedPlayersWithDeltas = null;
         profileHistory = null;
         return sendJson(res, 200, { ok: true });
@@ -408,6 +432,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const refCode = cachedRefCode;
+    const history = listSnapshots(dump?.meta?.manager, dump?.meta?.myClub, refCode, dump?.meta?.gameDate, true);
     return sendJson(res, 200, {
       ...status,
       meta: dump?.meta || null,
@@ -416,7 +441,10 @@ const server = http.createServer(async (req, res) => {
       build: await runningBuild,
       justUpdated,
       totalPlayers: dump?.players?.length || 0,
-      snapshots: listSnapshots(dump?.meta?.manager, dump?.meta?.myClub, refCode, dump?.meta?.gameDate)
+      historyAutoCompact: refCode?.startsWith('#') && history.some(round => round.careerId)
+        ? isAutoHistoryCompaction(refCode) : null,
+      historyStartDate: history[0]?.gameDate ?? null,
+      snapshots: history.filter(round => !round.compacted)
     });
   }
 
@@ -443,7 +471,9 @@ const server = http.createServer(async (req, res) => {
             cachedDump.meta.manager,
             cachedDump.meta.myClub,
             cachedRefCode,
-            cachedDump.staff
+            cachedDump.staff,
+            undefined,
+            cachedDump.meta.dateStatus === 'confirmed' ? cachedDump.meta.gameDate : undefined
           );
         }
         refCode = cachedRefCode;
@@ -605,7 +635,7 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/squad-analysis') {
     const dump = getOrLoadDump();
-    const previousRound = dump?.meta?.myClub ? getProfileSnapshots(dump).at(-1) : null;
+    const previousRound = dump?.meta?.myClub ? getProfileSnapshots(dump).findLast(round => !round.compacted) : null;
     return sendJson(res, 200, {
       ...analyzeSquad(dump, previousRound),
       staffGroups: summarizeClubStaff(dump?.staff ?? [], dump?.meta?.myClub),
@@ -672,10 +702,12 @@ const server = http.createServer(async (req, res) => {
       myDivision = clubDivisions.length === 1 ? clubDivisions[0] : null;
       let deltas;
       let store;
-      if (baselineDate && baselineDate !== dump.meta?.gameDate) {
-        const snap = getSnapshot(baselineDate, dump.meta?.manager, dump.meta?.myClub, refCode);
-        deltas = calculateDeltas(validPlayers, snap ? snap.players : {});
+      const snap = baselineDate && baselineDate !== dump.meta?.gameDate
+        ? getSnapshot(baselineDate, dump.meta?.manager, dump.meta?.myClub, refCode) : null;
+      if (snap) {
+        deltas = calculateDeltas(validPlayers, snap.players ?? {});
       } else {
+        if (baselineDate !== dump.meta?.gameDate) currentBaselineDate = '';
         store = loadHistoryStore();
         deltas = calculateFirstSeenDeltas(
           validPlayers,
@@ -686,7 +718,7 @@ const server = http.createServer(async (req, res) => {
           refCode
         );
       }
-      const previousRound = getProfileSnapshots(dump, store).at(-1);
+      const previousRound = getProfileSnapshots(dump, store).findLast(round => !round.compacted);
       cachedPlayersWithDeltas = deltas.map(p => {
         const trend = getRecentTrend(p, previousRound);
         return {
@@ -939,7 +971,7 @@ const server = http.createServer(async (req, res) => {
     const baseline = cachedPlayersWithDeltas?.find(p => p.id === id);
     const previousAttributes = decodeSnapshotAttributes(baseline?.previousAttributeValues);
     const snapshots = getProfileSnapshots(dump);
-    const previous = snapshots.at(-1);
+    const previous = snapshots.findLast(round => !round.compacted);
     const firstCA = snapshots.find(round => round.players?.[id]?.ca > 0);
     const firstAttributes = snapshots.find(round => round.players?.[id]?.attributeValues);
     const comparison = round => {

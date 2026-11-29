@@ -923,9 +923,25 @@ function initEventListeners() {
   const appHeader = document.querySelector('.app-header');
   const headerStatus = appHeader.querySelector('.header-status');
   const narrowHeader = matchMedia('(max-width: 600px)');
-  const placeHeaderNav = () => narrowHeader.matches ? appHeader.after(headerNav) : headerStatus.before(headerNav);
-  narrowHeader.addEventListener('change', placeHeaderNav);
-  placeHeaderNav();
+  const nationalityFilter = document.querySelector('.player-nationality-filter');
+  const playerFilterGrid = nationalityFilter.parentElement;
+  const advancedFilterGrid = document.querySelector('#player-advanced-filters .player-extra-filter-grid');
+  const staffFilterGrid = document.querySelector('.staff-filter-grid');
+  const staffSecondaryFilters = staffFilterGrid.querySelectorAll('.staff-secondary-filter');
+  const staffAdvancedGrid = document.querySelector('#staff-advanced-filters .staff-extra-grid');
+  const placeResponsiveControls = () => {
+    if (narrowHeader.matches) {
+      appHeader.after(headerNav);
+      advancedFilterGrid.prepend(nationalityFilter);
+      staffAdvancedGrid.prepend(...staffSecondaryFilters);
+    } else {
+      headerStatus.before(headerNav);
+      playerFilterGrid.append(nationalityFilter);
+      staffFilterGrid.append(...staffSecondaryFilters);
+    }
+  };
+  narrowHeader.addEventListener('change', placeResponsiveControls);
+  placeResponsiveControls();
   for (const modal of [el.modal, el.staffModal]) modal.addEventListener('keydown', event => {
     if (event.key !== 'Tab') return;
     const controls = [...modal.querySelectorAll('button, a[href], select, input, summary, [tabindex]')]
@@ -1059,11 +1075,15 @@ function initEventListeners() {
     el.filterSearch.focus();
     loadPlayers();
   }
-  const careerDetails = document.getElementById('btn-career-details');
-  careerDetails.addEventListener('click', () => {
-    const expanded = careerDetails.getAttribute('aria-expanded') === 'true';
-    careerDetails.setAttribute('aria-expanded', String(!expanded));
-  });
+  for (const id of ['btn-career-details', 'btn-player-advanced-filters', 'btn-staff-advanced-filters']) {
+    const button = document.getElementById(id);
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    button.addEventListener('click', () => {
+      const expanded = panel.hidden;
+      panel.hidden = !expanded;
+      button.setAttribute('aria-expanded', String(expanded));
+    });
+  }
   nationalityInput.addEventListener('input', () => {
     const value = nationalityInput.value.trim().toLowerCase();
     const match = Array.from(nationalityOptions.options)
@@ -2011,10 +2031,19 @@ function updateStaffSortHeaders() {
   });
 }
 
+const activeAutoCompactLabel = document.getElementById('active-history-auto-setting');
+const activeAutoCompactToggle = document.getElementById('active-history-auto-compact');
+let activeAutoCompactSave;
+
 async function loadStatus() {
   try {
     const res = await fetch('/api/status');
     const data = await res.json();
+    activeAutoCompactSave = typeof data.historyAutoCompact === 'boolean'
+      ? { refCode: data.refCode, autoCompact: data.historyAutoCompact } : null;
+    activeAutoCompactLabel.hidden = !activeAutoCompactSave;
+    activeAutoCompactToggle.checked = activeAutoCompactSave?.autoCompact ?? false;
+    activeAutoCompactToggle.disabled = false;
     const buildLabel = document.getElementById('header-build');
     if (buildLabel && data.build?.version) {
       const { version, commit } = data.build;
@@ -2069,8 +2098,8 @@ async function loadStatus() {
 
     // Update baseline info badge in header
     if (el.infoBaseline) {
-      if (data.snapshots && data.snapshots.length > 1) {
-        const earliest = data.snapshots[0].gameDate;
+      if (data.historyStartDate && (data.snapshots?.length > 1 || data.historyStartDate !== data.snapshots?.[0]?.gameDate)) {
+        const earliest = data.historyStartDate;
         el.infoBaseline.textContent = `${formatGameDate(earliest)} (วันเริ่มบันทึกข้อมูล)`;
       } else if (data.snapshots && data.snapshots.length === 1) {
         el.infoBaseline.textContent = `รอบแรก (${formatGameDate(data.snapshots[0].gameDate)})`;
@@ -2114,6 +2143,13 @@ async function loadStatus() {
 function formatGameDate(date) {
   const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
   return parts ? `${parts[3]}/${parts[2]}/${parts[1]}` : '';
+}
+
+function formatBirthDate(year, dayOfYear) {
+  if (!Number.isInteger(year) || year < 1000 || year > 9999) return '';
+  if (!Number.isInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 366) return String(year);
+  const date = new Date(Date.UTC(year, 0, dayOfYear));
+  return date.getUTCFullYear() === year ? formatGameDate(date.toISOString().slice(0, 10)) : String(year);
 }
 
 function updateComparisonSummary() {
@@ -2343,7 +2379,7 @@ async function loadPlayers() {
     playerComparisonHeading.textContent = comparisonDate ? 'CA เทียบรอบที่เลือก' : 'CA เทียบรอบแรก';
     document.getElementById('player-comparison-basis').textContent = comparisonDate
       ? `เทียบ CA กับรอบ ${formatGameDate(comparisonDate)}`
-      : 'เทียบ CA กับรอบแรกที่พบนักเตะแต่ละคนในเซฟนี้';
+      : 'เทียบ CA กับรอบแรกที่พบนักเตะแต่ละคน';
     renderTable(data.players || [], comparisonDate, data.refCode);
   } catch (err) {
     if (request.signal.aborted) return;
@@ -2501,13 +2537,16 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
     divisionLabel.textContent = division ? `ลีก ${division}` : '';
     document.getElementById('modal-club-details').hidden = ownerClubLabel.hidden && divisionLabel.hidden;
     document.getElementById('modal-nat').innerHTML = renderPrimaryNationality(player.nat);
-    document.getElementById('modal-age').textContent = `${player.age} ปี (เกิด ${player.birthYear || '-'})`;
+    const birthDate = formatBirthDate(player.birthYear, player.birthDoy);
+    document.getElementById('modal-age').textContent = `${player.age} ปี (เกิด ${birthDate || '-'})`;
     const height = document.getElementById('modal-height');
     height.hidden = !Number.isInteger(player.height) || player.height <= 0;
     height.textContent = height.hidden ? '' : `${player.height} ซม.`;
     document.getElementById('modal-reputation').textContent = reputationLabel ?? 'ไม่ระบุ';
     document.getElementById('modal-value').textContent = formatCurrency(player.value);
-    document.getElementById('modal-foot').textContent = footLabels.get(preferredFoot) ?? 'ไม่ระบุ';
+    const foot = footLabels.get(preferredFoot);
+    document.getElementById('modal-foot').textContent = preferredFoot === 'both'
+      ? 'ถนัดทั้งสองเท้า' : foot ? `ถนัดเท้า${foot}` : 'ไม่ระบุเท้าถนัด';
     document.getElementById('modal-wage').textContent = formatWeeklyWage(player.wage, 'ไม่ระบุ');
     document.getElementById('modal-contract-end').textContent = formatGameDate(contractEnd) || 'ไม่ระบุ';
     document.getElementById('modal-transfer-status').textContent = transferStatuses.map(status => transferLabels.get(status)).filter(Boolean).join(' · ') || '–';
@@ -2532,7 +2571,7 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
       : 'ยังไม่มี CA จากรอบก่อนหน้า';
     document.getElementById('modal-ca-change').textContent = recent ? formatDelta(previous) : 'ไม่มีข้อมูลเทียบ';
     document.getElementById('modal-ca-first').textContent = hasCA(firstCA)
-      ? `ตั้งแต่เริ่มบันทึก · ${formatGameDate(firstCA.date)} · ${formatDelta(firstCA)}`
+      ? `ตั้งแต่เริ่มบันทึก · ${formatGameDate(firstCA.date)} · CA ${firstCA.ca} → ${player.ca} · ${formatDelta(firstCA)}`
       : 'ตั้งแต่เริ่มบันทึก · ไม่มีข้อมูลเทียบ';
 
     // Render Development Forecast Box
@@ -2832,8 +2871,113 @@ function initHistorySaves() {
   const status = document.getElementById('history-saves-status');
   const formatSize = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 1 });
   const endpoint = '/api/history-saves';
-  let deleting = false;
+  const previewDialog = document.getElementById('compact-history');
+  const previewSummary = document.getElementById('compact-history-summary');
+  const previewDetails = document.getElementById('compact-history-details');
+  const previewDates = document.getElementById('compact-history-dates');
+  const confirmCompact = document.getElementById('confirm-compact-history');
+  const cancelCompact = document.getElementById('cancel-compact-history');
+  let changing = false;
   let loadId = 0;
+  let previewRequest = 0;
+  let pendingPreview;
+
+  const sizeLabel = bytes => {
+    if (bytes >= 1048576) return formatSize.format(bytes / 1048576) + ' MB';
+    if (bytes >= 1024) return formatSize.format(bytes / 1024) + ' KB';
+    return formatSize.format(bytes) + ' B';
+  };
+  const changeHistory = async change => {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-FM27-History-Saves': '1' },
+      body: JSON.stringify(change)
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+  };
+
+  function bindAutoCompaction(toggle, getSave, notify) {
+    toggle.addEventListener('change', async () => {
+      const save = getSave();
+      if (!save) return;
+      const enabled = toggle.checked;
+      if (changing || (enabled && !confirm('เปิดลบรอบบันทึกที่ไม่ได้ใช้อัตโนมัติสำหรับ ' + save.refCode +
+        ' หรือไม่?\nเมื่อบันทึกรอบใหม่ Tracker จะเก็บสองรอบล่าสุดแบบเต็มและย่อรอบเก่า ข้อมูลเต็มที่ย่อแล้วกู้คืนจาก Tracker ไม่ได้'))) {
+        toggle.checked = save.autoCompact;
+        return;
+      }
+      changing = true;
+      toggle.disabled = true;
+      try {
+        await changeHistory({ action: 'auto-compact', refCode: save.refCode, enabled });
+        save.autoCompact = enabled;
+        notify((enabled ? 'เปิด' : 'ปิด') + 'ลบรอบบันทึกที่ไม่ได้ใช้อัตโนมัติสำหรับ ' + save.refCode + ' แล้ว');
+      } catch (error) {
+        if (getSave() === save) toggle.checked = save.autoCompact;
+        notify(error.message || 'บันทึกการตั้งค่าไม่สำเร็จ', true);
+      } finally {
+        changing = false;
+        if (getSave() === save) toggle.disabled = false;
+      }
+    });
+  }
+
+  bindAutoCompaction(activeAutoCompactToggle, () => activeAutoCompactSave, showToast);
+
+  async function openCompactionPreview(refCode) {
+    if (changing) return;
+    const requestId = ++previewRequest;
+    pendingPreview = null;
+    previewSummary.textContent = 'กำลังประเมินพื้นที่ของ ' + refCode + '…';
+    previewDetails.hidden = true;
+    confirmCompact.disabled = true;
+    previewDialog.showModal();
+    try {
+      const response = await fetch(endpoint + '?ref=' + encodeURIComponent(refCode));
+      if (!response.ok) throw new Error((await response.json()).error);
+      const preview = await response.json();
+      if (!previewDialog.open || requestId !== previewRequest) return;
+      if (!preview.canCompact) {
+        previewSummary.textContent = refCode + ' · ไม่มีรอบเก่าที่ลดขนาดแล้วคืนพื้นที่ได้';
+        return;
+      }
+      previewSummary.textContent = refCode + (preview.bytes == null ? ' · ไม่มีค่าประมาณพื้นที่ในโหมดนี้' :
+        ' · คืนพื้นที่ประมาณ ' + sizeLabel(preview.bytes));
+      previewDates.replaceChildren(...preview.dates.map(date => {
+        const item = document.createElement('li');
+        item.textContent = formatGameDate(date);
+        return item;
+      }));
+      previewDetails.hidden = false;
+      pendingPreview = { refCode, token: preview.token };
+      confirmCompact.disabled = false;
+    } catch (error) {
+      if (requestId === previewRequest) previewSummary.textContent = error.message || 'โหลดข้อมูลลดขนาดไม่สำเร็จ';
+    }
+  }
+
+  previewDialog.addEventListener('cancel', event => { if (changing) event.preventDefault(); });
+  confirmCompact.addEventListener('click', async () => {
+    if (changing || !pendingPreview) return;
+    const { refCode, token } = pendingPreview;
+    changing = true;
+    confirmCompact.disabled = cancelCompact.disabled = true;
+    try {
+      await changeHistory({ action: 'compact', refCode, token });
+      previewDialog.close();
+      if (refCode === state.refCode) {
+        await loadStatus();
+        await loadPlayers();
+      }
+      await loadSaves('ลดขนาดประวัติ ' + refCode + ' แล้ว');
+    } catch (error) {
+      previewSummary.textContent = error.message || 'ลดขนาดประวัติไม่สำเร็จ';
+    } finally {
+      changing = false;
+      cancelCompact.disabled = false;
+      if (!previewDialog.open) dialog.querySelector('[autofocus]').focus();
+    }
+  });
 
   async function loadSaves(message = '') {
     const requestId = ++loadId;
@@ -2850,17 +2994,28 @@ function initHistorySaves() {
         const details = document.createElement('div');
         const identity = [save.refCode, save.manager, save.club].filter(Boolean).join(' · ');
         const roundCount = save.rounds.toLocaleString('th-TH') + ' รอบ';
-        const size = save.bytes == null ? '' :
-          ' · คืนพื้นที่ประมาณ ' + formatSize.format(save.bytes >= 1048576 ? save.bytes / 1048576 : save.bytes / 1024) +
-          (save.bytes >= 1048576 ? ' MB' : ' KB');
+        const size = save.bytes == null ? '' : ' · ขนาดประวัติ ' + sizeLabel(save.bytes);
+        const compactedCount = save.rounds - save.fullRounds;
+        const compacted = compactedCount > 0 ? ' · ย่อแล้ว ' + compactedCount + ' รอบ' : '';
         details.innerHTML = '<strong>' + escapeHtml(identity) + '</strong><p class="text-muted text-sm">' +
-          escapeHtml(roundCount + ' · รอบล่าสุด ' + formatGameDate(save.lastDate) + size) + '</p>';
+          escapeHtml(roundCount + ' · รอบล่าสุด ' + formatGameDate(save.lastDate) + size + compacted) + '</p>';
         row.append(details);
+        const actions = document.createElement('div');
+        actions.className = 'history-save-actions';
+        if (save.fullRounds > 2) {
+          const compact = document.createElement('button');
+          compact.type = 'button';
+          compact.className = 'btn btn-secondary btn-sm';
+          compact.textContent = 'ลดขนาดประวัติ';
+          compact.setAttribute('aria-label', 'ลดขนาดประวัติ ' + save.refCode);
+          compact.addEventListener('click', () => openCompactionPreview(save.refCode));
+          actions.append(compact);
+        }
         if (save.refCode === activeRef) {
           const active = document.createElement('span');
           active.className = 'text-muted text-sm';
           active.textContent = 'กำลังใช้งาน';
-          row.append(active);
+          actions.append(active);
         } else {
           const remove = document.createElement('button');
           remove.type = 'button';
@@ -2868,26 +3023,22 @@ function initHistorySaves() {
           remove.textContent = 'ลบประวัติ';
           remove.setAttribute('aria-label', 'ลบประวัติ ' + save.refCode);
           remove.addEventListener('click', async () => {
-            if (deleting || !confirm('ลบประวัติเซฟ ' + save.refCode + ' จำนวน ' + roundCount + ' หรือไม่?\nประวัติที่ลบจะกู้คืนจาก Tracker ไม่ได้')) return;
-            deleting = true;
+            if (changing || !confirm('ลบประวัติเซฟ ' + save.refCode + ' จำนวน ' + roundCount + ' หรือไม่?\nประวัติที่ลบจะกู้คืนจาก Tracker ไม่ได้')) return;
+            changing = true;
             remove.disabled = true;
             try {
-              const result = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-FM27-History-Saves': '1' },
-                body: JSON.stringify({ refCode: save.refCode, rounds: save.rounds })
-              });
-              if (!result.ok) throw new Error((await result.json()).error);
+              await changeHistory({ refCode: save.refCode, rounds: save.rounds });
               await loadSaves('ลบประวัติ ' + save.refCode + ' แล้ว');
             } catch (error) {
               await loadSaves(error.message || 'ลบประวัติเซฟไม่สำเร็จ');
             } finally {
-              deleting = false;
+              changing = false;
               if (dialog.open) dialog.querySelector('[autofocus]').focus();
             }
           });
-          row.append(remove);
+          actions.append(remove);
         }
+        row.append(actions);
         list.append(row);
       }
     } catch {
@@ -2897,7 +3048,7 @@ function initHistorySaves() {
 
   document.getElementById('open-history-saves').addEventListener('click', () => {
     dialog.showModal();
-    if (!deleting) loadSaves();
+    if (!changing) loadSaves();
   });
 }
 

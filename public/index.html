@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg?v=blue-ball">
   <link rel="apple-touch-icon" href="icon.svg?v=blue-ball">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap-grid.min.css">
-  <link rel="stylesheet" href="style.css?v=1.0.47">
+  <link rel="stylesheet" href="style.css?v=1.0.48-history-layout">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -50,24 +50,22 @@
               <span class="pill-value text-green" id="info-date">กำลังโหลด...</span>
               <span class="date-disclaimer-icon" id="date-disclaimer" style="display:none;" title="วันที่นี้เป็นค่าประมาณจากระบบและอาจไม่ตรงกับวันที่ในเกม ค่าประมาณนี้ไม่มีผลต่อค่า CA/PA ปัจจุบันที่อ่านจากเกม">ℹ️</span>
             </div>
-            <p id="game-date-notice" class="header-notice">วันที่อาจคลาดเคลื่อนจากวันในเกม แต่ข้อมูลนักเตะอ้างอิงจากรอบสแกนล่าสุด</p>
           </div>
+          <button type="button" id="btn-career-details" class="btn btn-secondary btn-sm disclosure-button"
+            aria-expanded="false" aria-controls="career-details">รายละเอียดเซฟ</button>
+          <button type="button" id="open-manager-confirmation" class="btn btn-secondary btn-sm" hidden>ยืนยันกุนซือและวันที่</button>
           <div class="header-scan-action">
             <button id="btn-scan" class="btn btn-primary" aria-describedby="new-save-notice"
               title="โหลดข้อมูลล่าสุดจากเกม FM27 ที่กำลังเปิดอยู่ (ตรวจจับเซฟอัตโนมัติ)">
               <span id="btn-scan-text">โหลดข้อมูลเกม (FM27)</span>
             </button>
-            <p id="new-save-notice" class="header-notice"><strong>เซฟใหม่</strong> ลองโหลดข้อมูลเกมครั้งแรกหลังผ่านไป 5–7 วันในเกม</p>
           </div>
         </div>
 
-        <button type="button" id="btn-career-details" class="btn btn-secondary btn-sm"
-          aria-expanded="false" aria-controls="career-details">รายละเอียดเซฟ</button>
-        <div class="header-career-row" id="career-details">
+        <div class="header-career-row" id="career-details" hidden>
           <div class="info-pill manager-pill" id="manager-badge" title="ผู้จัดการทีม / กุนซือ (Gaffer)">
             <span class="pill-label">กุนซือ:</span>
             <span class="pill-value manager-name" id="info-manager">กำลังโหลด...</span>
-            <button type="button" id="open-manager-confirmation" class="btn btn-secondary btn-sm" hidden>ยืนยันกุนซือและวันที่</button>
           </div>
           <div class="info-pill" id="save-badge" title="รหัสเซฟเกมเฉพาะตัว (ระบบตรวจจับจากตัวเกมให้อัตโนมัติ ไม่ต้องสลับเอง)">
             <span class="pill-label">เซฟเกม:</span>
@@ -82,7 +80,14 @@
           </button>
           <button id="btn-feedback" class="btn btn-secondary btn-sm">แจ้งปัญหา / ข้อเสนอแนะ</button>
           <button type="button" id="open-history-saves" class="btn btn-secondary btn-sm" aria-haspopup="dialog">จัดการประวัติเซฟ</button>
+          <label id="active-history-auto-setting" class="toggle-switch text-sm text-muted" hidden>
+            <input type="checkbox" role="switch" id="active-history-auto-compact"> ลบรอบบันทึกที่ไม่ได้ใช้อัตโนมัติ
+          </label>
           <span id="header-build" class="header-build" title="เวอร์ชันและคอมมิตที่กำลังใช้งาน" hidden></span>
+          <div class="header-career-notices">
+            <p id="game-date-notice" class="header-notice">วันที่อาจคลาดเคลื่อนจากวันในเกม แต่ข้อมูลนักเตะอ้างอิงจากรอบสแกนล่าสุด</p>
+            <p id="new-save-notice" class="header-notice"><strong>เซฟใหม่</strong> ลองโหลดข้อมูลเกมครั้งแรกหลังผ่านไป 5–7 วันในเกม</p>
+          </div>
         </div>
       </div>
     </div>
@@ -123,8 +128,8 @@
           <button class="pill-btn active" data-preset="all">ทั้งหมด</button>
           <div class="my-club-preset">
             <button class="pill-btn" data-preset="myclub">นักเตะทีมเรา</button>
-            <label id="player-first-team-option" class="text-sm" hidden>
-              <input type="checkbox" id="player-first-team"> เฉพาะชุดใหญ่
+            <label id="player-first-team-option" class="toggle-switch text-sm" hidden>
+              <input type="checkbox" role="switch" id="player-first-team"> เฉพาะชุดใหญ่
             </label>
           </div>
           <button class="pill-btn" data-preset="wonderkids">Wonderkids</button>
@@ -199,21 +204,26 @@
       </div>
 
       <div class="player-secondary-filters">
-      <div class="player-filter-actions">
-        <details id="saved-player-search">
-          <summary class="btn btn-secondary btn-sm" id="saved-player-search-label">เลือกฟิลเตอร์</summary>
-          <ul id="saved-player-search-list"></ul>
-        </details>
-        <button type="button" id="save-player-search" class="btn btn-secondary btn-sm">บันทึกฟิลเตอร์</button>
-        <button type="button" id="open-attribute-filters" class="btn btn-secondary btn-sm" aria-haspopup="dialog">Attributes</button>
-        <button type="button" id="clear-player-filters" class="btn btn-clear-filters btn-sm" disabled>ล้างทั้งหมด</button>
+      <div class="player-filter-toolbar">
+        <div class="player-filter-tools">
+          <button type="button" id="btn-player-advanced-filters" class="btn btn-secondary btn-sm disclosure-button"
+            aria-expanded="false" aria-controls="player-advanced-filters">ตัวกรองเพิ่มเติม</button>
+          <button type="button" id="open-attribute-filters" class="btn btn-secondary btn-sm" aria-haspopup="dialog">Attributes</button>
+        </div>
+        <div class="player-filter-actions">
+          <details id="saved-player-search">
+            <summary class="btn btn-secondary btn-sm" id="saved-player-search-label">เลือกฟิลเตอร์</summary>
+            <ul id="saved-player-search-list"></ul>
+          </details>
+          <button type="button" id="save-player-search" class="btn btn-secondary btn-sm">บันทึกฟิลเตอร์</button>
+          <button type="button" id="clear-player-filters" class="btn btn-text-action btn-sm" disabled>ล้างทั้งหมด</button>
+        </div>
       </div>
-      <details id="player-advanced-filters" class="player-advanced-filters">
-        <summary>ตัวกรองเพิ่มเติม</summary>
+      <div id="player-advanced-filters" class="player-advanced-filters" hidden>
         <div class="player-extra-filter-grid">
         <details class="filter-group player-division-filter">
           <summary>ลีก / ดิวิชัน</summary>
-          <label class="my-division-option"><input type="checkbox" id="filter-my-division"> ใช้ลีกเดียวกับทีมที่คุม</label>
+          <label class="toggle-switch"><input type="checkbox" role="switch" id="filter-my-division"> ใช้ลีกเดียวกับทีมที่คุม</label>
           <p id="my-division-status" class="text-muted" aria-live="polite"></p>
           <fieldset id="manual-division-filters" aria-label="เลือกลีกเอง">
             <div class="search-box">
@@ -282,7 +292,7 @@
           </select>
         </label>
       </div>
-      </details>
+      </div>
       </div>
 
       <!-- Tactical Pitch Position Selector Section (FM Style Popover) -->
@@ -433,7 +443,6 @@
         <div class="count-display">
           พบนักเตะทั้งหมด <span id="total-count" class="font-bold text-accent">0</span> คน 
           <span class="text-muted text-sm">(แสดงหน้า <span id="current-page">1</span> จาก <span id="total-pages">1</span>)</span>
-          <div id="player-comparison-basis" class="text-muted text-sm">เทียบ CA กับรอบแรกที่พบนักเตะแต่ละคนในเซฟนี้</div>
           <div id="player-filter-summary" class="player-filter-summary text-sm" hidden>
             <span class="text-muted">แสดงผลจาก</span>
             <span id="player-filter-values" class="player-filter-values" aria-live="polite"></span>
@@ -442,7 +451,7 @@
 
         <div class="table-actions player-table-actions">
           <label class="text-sm text-muted">เรียงพัฒนาการ
-            <select id="player-growth-sort" class="form-select form-select-sm">
+            <select id="player-growth-sort" class="form-select form-select-sm" aria-describedby="player-comparison-basis">
               <option value="deltaCA">แต้ม CA</option>
               <option value="growthPercent">เปอร์เซ็นต์ (%)</option>
             </select>
@@ -454,6 +463,7 @@
               <option value="100">100 คน</option>
             </select>
           </label>
+          <div id="player-comparison-basis" class="text-muted text-sm">เทียบ CA กับรอบแรกที่พบนักเตะแต่ละคน</div>
         </div>
       </div>
 
@@ -507,7 +517,7 @@
   <!-- Tab 2: Staff Scouting Section (ส่องทีมงาน) -->
   <div id="section-staff" style="display:none;">
     <!-- Staff Filters Section -->
-    <section class="filters-card card">
+    <section class="filters-card card player-filters-card">
       <div class="filter-row search-row">
         <div class="search-box">
           <span class="search-icon player-search-icon" aria-hidden="true"></span>
@@ -526,8 +536,7 @@
         </div>
       </div>
 
-      <!-- 3 FM-Style Dropdowns & Sliders Grid matching User Screenshots -->
-      <div class="filter-grid row g-3 row-cols-1 row-cols-sm-2 row-cols-md-3">
+      <div class="filter-grid staff-filter-grid">
         <!-- Dropdown 1: ตำแหน่งเจ้าหน้าที่ (Role) -->
         <div class="filter-group">
           <label class="filter-label" for="filter-staff-role">ตำแหน่งเจ้าหน้าที่</label>
@@ -559,15 +568,13 @@
               <option value="sports_scientist">นักวิทยาศาสตร์การกีฬา</option>
             </optgroup>
           </select>
-          <div hidden id="staff-preferred-role-option">
-            <label class="my-division-option">
-              <input type="checkbox" id="filter-staff-preferred-role" autocomplete="off"> รวมคนที่สนใจทำตำแหน่งนี้
-            </label>
-          </div>
+          <label id="staff-preferred-role-option" class="toggle-switch text-sm" hidden>
+            <input type="checkbox" role="switch" id="filter-staff-preferred-role" autocomplete="off"> รวมคนที่สนใจทำตำแหน่งนี้
+          </label>
         </div>
 
         <!-- Dropdown 2: สถานะสัญญา -->
-        <div class="filter-group">
+        <div class="filter-group staff-secondary-filter">
           <label class="filter-label" for="filter-staff-status">สถานะสัญญา</label>
           <select id="filter-staff-status" class="form-select staff-select">
             <option value="any">ทุกสถานะ</option>
@@ -577,7 +584,7 @@
         </div>
 
         <!-- Dropdown 3: ระดับชื่อเสียง -->
-        <div class="filter-group">
+        <div class="filter-group staff-secondary-filter">
           <label class="filter-label" for="filter-staff-rep">ระดับชื่อเสียง</label>
           <select id="filter-staff-rep" class="form-select staff-select">
             <option value="any">ทุกระดับ</option>
@@ -590,17 +597,22 @@
 
       </div>
       <div class="player-secondary-filters">
-        <div class="player-filter-actions">
-          <details id="saved-staff-search">
-            <summary class="btn btn-secondary btn-sm" id="saved-staff-search-label">เลือกฟิลเตอร์</summary>
-            <ul id="saved-staff-search-list"></ul>
-          </details>
-          <button type="button" id="save-staff-search" class="btn btn-secondary btn-sm">บันทึกฟิลเตอร์</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="open-staff-skills" aria-haspopup="dialog">ทักษะทีมงาน</button>
-          <button type="button" id="clear-staff-extras" class="btn btn-clear-filters btn-sm" disabled>ล้างทั้งหมด</button>
+        <div class="player-filter-toolbar">
+          <div class="player-filter-tools">
+            <button type="button" id="btn-staff-advanced-filters" class="btn btn-secondary btn-sm disclosure-button"
+              aria-expanded="false" aria-controls="staff-advanced-filters">ตัวกรองเพิ่มเติม</button>
+            <button type="button" id="open-staff-skills" class="btn btn-secondary btn-sm" aria-haspopup="dialog">ทักษะทีมงาน</button>
+          </div>
+          <div class="player-filter-actions">
+            <details id="saved-staff-search">
+              <summary class="btn btn-secondary btn-sm" id="saved-staff-search-label">เลือกฟิลเตอร์</summary>
+              <ul id="saved-staff-search-list"></ul>
+            </details>
+            <button type="button" id="save-staff-search" class="btn btn-secondary btn-sm">บันทึกฟิลเตอร์</button>
+            <button type="button" id="clear-staff-extras" class="btn btn-text-action btn-sm" disabled>ล้างทั้งหมด</button>
+          </div>
         </div>
-      <details class="player-advanced-filters staff-advanced-filters">
-        <summary>ตัวกรองเพิ่มเติม</summary>
+      <div id="staff-advanced-filters" class="player-advanced-filters" hidden>
         <div class="player-extra-filter-grid staff-extra-grid">
           <!-- Age Range -->
           <div class="filter-group">
@@ -656,7 +668,7 @@
             </select>
           </div>
         </div>
-      </details>
+      </div>
       </div>
     </section>
 
@@ -667,18 +679,19 @@
           พบทีมงานทั้งหมด <span id="staff-total-count" class="font-bold text-accent">0</span> คน 
           <span class="text-muted text-sm">(แสดงหน้า <span id="staff-current-page">1</span> จาก <span id="staff-total-pages">1</span>)</span>
           <div id="staff-filter-summary" class="player-filter-summary text-sm" hidden>
-            <span>แสดงผลจาก</span>
+            <span class="text-muted">แสดงผลจาก</span>
             <span id="staff-active-filters" class="player-filter-values" aria-live="polite"></span>
           </div>
         </div>
 
-        <div class="table-actions">
-          <label class="text-sm text-muted">แสดงต่อหน้า:</label>
-          <select id="select-staff-limit" class="form-select form-select-sm">
-            <option value="25">25 คน</option>
-            <option value="50" selected>50 คน</option>
-            <option value="100">100 คน</option>
-          </select>
+        <div class="table-actions player-table-actions">
+          <label class="text-sm text-muted">แสดงต่อหน้า
+            <select id="select-staff-limit" class="form-select form-select-sm">
+              <option value="25">25 คน</option>
+              <option value="50" selected>50 คน</option>
+              <option value="100">100 คน</option>
+            </select>
+          </label>
         </div>
       </div>
 
@@ -765,7 +778,7 @@
             <div class="modal-submeta player-personal-meta">
               <span id="modal-age" class="text-muted">21 ปี</span>
               <span id="modal-height" class="text-muted" hidden></span>
-              <span class="text-muted">เท้าถนัด <span id="modal-foot"></span></span>
+              <span id="modal-foot" class="text-muted"></span>
               <span class="text-muted">ชื่อเสียง: <span id="modal-reputation"></span></span>
             </div>
             <div class="player-profile-actions">
@@ -1089,11 +1102,26 @@
       <h2 id="history-saves-title">จัดการประวัติเซฟ</h2>
       <form method="dialog"><button type="submit" class="player-modal-close" aria-label="ปิด" autofocus>&times;</button></form>
     </header>
-    <p class="text-muted text-sm">ลบประวัติพัฒนาการที่ Tracker บันทึกไว้ในเครื่อง</p>
+    <p class="text-muted text-sm">เปิดหรือปิดการลบรอบบันทึกอัตโนมัติของเซฟปัจจุบันได้ในรายละเอียดเซฟ</p>
     <p id="history-saves-status" role="status" class="text-muted text-sm"></p>
     <ul id="history-saves-list"></ul>
   </dialog>
-  <script src="app.js?v=1.0.47"></script>
+  <dialog id="compact-history" class="compare-dialog history-saves-dialog" aria-labelledby="compact-history-title">
+    <header class="compare-header"><h2 id="compact-history-title">ลดขนาดประวัติ</h2></header>
+    <p id="compact-history-summary" role="status" class="text-sm"></p>
+    <div id="compact-history-details" hidden>
+      <p class="text-muted text-sm">เก็บข้อมูลเทียบครั้งแรกของนักเตะแต่ละคนและสองรอบล่าสุดแบบเต็ม</p>
+      <p class="text-sm" id="compact-history-dates-title">รอบสแกนที่จะย่อ</p>
+      <ul id="compact-history-dates" tabindex="0" aria-labelledby="compact-history-dates-title"></ul>
+      <p class="text-muted text-sm">หากย้อนโหลดเซฟเกมวันเก่า ผลเทียบกับรอบก่อนหน้าในช่วงนั้นอาจเปลี่ยน เพราะข้อมูลเต็มบางรอบถูกย่อแล้ว</p>
+      <p class="text-muted text-sm">ต้องมีพื้นที่ว่างบนไดรฟ์สำหรับเขียนไฟล์ประวัติฉบับใหม่</p>
+    </div>
+    <form method="dialog" class="history-save-actions">
+      <button type="submit" id="cancel-compact-history" class="btn btn-secondary btn-sm" autofocus>ยกเลิก</button>
+      <button type="button" id="confirm-compact-history" class="btn btn-primary btn-sm" disabled>ยืนยันลดขนาด</button>
+    </form>
+  </dialog>
+  <script src="app.js?v=1.0.48-profile-details"></script>
   <script src="replacement.js?v=1.0.35"></script>
 </body>
 </html>
