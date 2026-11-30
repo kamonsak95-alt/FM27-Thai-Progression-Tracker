@@ -36,47 +36,8 @@ function migrateStore(store) {
     return store;
   }
 
-  // Pre-populate known test/real saves if present
-  const hasMU55649B = store.snapshots.some(s => s.saveKey === '#MU-55649B');
-  if (hasMU55649B && !store.careers.some(c => c.refCode === '#MU-55649B')) {
-    store.careers.push({
-      id: 'career_55649b',
-      refCode: '#MU-55649B',
-      initialClub: 'Manchester United',
-      currentClub: 'Manchester United',
-      managerName: 'MY Mind',
-      managerId: 2002084900,
-      createdAt: '2026-11-07T00:00:00.000Z',
-      updatedAt: '2026-12-01T00:00:00.000Z'
-    });
-  }
-
-  const hasMU556432 = store.snapshots.some(s => s.saveKey === '#MU-556432');
-  if (hasMU556432 && !store.careers.some(c => c.refCode === '#MU-556432')) {
-    store.careers.push({
-      id: 'career_556432',
-      refCode: '#MU-556432',
-      initialClub: 'Manchester United',
-      currentClub: 'Manchester United',
-      managerName: 'MY Mind',
-      managerId: 2002084795,
-      createdAt: '2026-07-13T00:00:00.000Z',
-      updatedAt: '2026-07-13T00:00:00.000Z',
-      confirmedGameDate: '2026-07-13'
-    });
-  }
-
-  const career556432 = store.careers.find(c => c.refCode === '#MU-556432' || c.id === 'career_556432');
-  if (career556432 && !career556432.confirmedGameDate) {
-    career556432.confirmedGameDate = '2026-07-13';
-  }
-
   for (const s of store.snapshots) {
-    if (s.saveKey === '#MU-55649B' && !s.careerId) {
-      s.careerId = 'career_55649b';
-    } else if (s.saveKey === '#MU-556432' && !s.careerId) {
-      s.careerId = 'career_556432';
-    } else if (!s.careerId) {
+    if (!s.careerId) {
       if (s.saveKey) {
         const matchingCareer = store.careers.find(c => c.refCode === s.saveKey || c.id === s.saveKey);
         if (matchingCareer) s.careerId = matchingCareer.id;

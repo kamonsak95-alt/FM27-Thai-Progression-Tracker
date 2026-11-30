@@ -266,6 +266,7 @@ const el = {
 
 let latestUpdateData = null;
 let currentPlayerName = '';
+let playerProjectionRequest;
 let currentStaffName = '';
 const shortlist = createShortlist({
   getItem: key => localStorage.getItem(key),
@@ -610,6 +611,10 @@ function refreshStaffFilters() {
 function getStaffExtraFilters() {
   const params = new URLSearchParams();
   const labels = [];
+  if (stateStaff.excludeMyClub) {
+    params.set('excludeMyClub', '1');
+    labels.push('นอกสโมสรเรา');
+  }
   const wage = Number(getTransferFilterValue(staffWage));
   if (wage) {
     params.set('maxWage', wage);
@@ -890,7 +895,7 @@ function initEventListeners() {
     updatePlayerSortHeaders();
     loadPlayers();
   }, updatePlayerFilterSummary, 'fm27.player-searches.v1');
-  const staffFields = [...rangeFields, 'q', 'category', 'role', 'status', 'rep', 'preset', 'sort', 'order'];
+  const staffFields = [...rangeFields, 'q', 'category', 'role', 'status', 'rep', 'preset', 'sort', 'order', 'excludeMyClub'];
   const selectSavedStaffFilter = initSavedFilters('staff', () => ({
     filters: Object.fromEntries(staffFields.map(field => [field, stateStaff[field]])),
     skills: [...staffSkills],
@@ -902,6 +907,8 @@ function initEventListeners() {
     await loadStaffOptions();
     clearTimeout(debounceStaffTimer);
     for (const field of staffFields) stateStaff[field] = saved.filters[field];
+    stateStaff.excludeMyClub = stateStaff.excludeMyClub === true;
+    if (stateStaff.sort === 'coachStars') stateStaff.sort = 'roleSkill';
     el.filterStaffSearch.value = stateStaff.q;
     el.btnClearStaffSearch.style.display = stateStaff.q ? 'inline-flex' : 'none';
     el.filterStaffRole.value = stateStaff.category === 'all' ? stateStaff.role : 'cat:' + stateStaff.category;
@@ -990,7 +997,7 @@ function initEventListeners() {
       refreshStaffFilters();
     });
   }
-  function resetStaffFilters(preset) {
+  function resetStaffFilters(preset, replacementRole) {
     selectSavedStaffFilter();
     clearTimeout(debounceStaffTimer);
     stateStaff.q = '';
@@ -1005,6 +1012,17 @@ function initEventListeners() {
       button.classList.toggle('active', button.dataset.staffPreset === preset);
     });
     applyStaffPreset(preset);
+    if (replacementRole) {
+      const rolePicker = el.filterStaffRole;
+      if (![...rolePicker.options].some(option => option.value === replacementRole.role)) {
+        rolePicker.add(new Option(replacementRole.label, replacementRole.role));
+      }
+      rolePicker.value = replacementRole.role;
+      stateStaff.role = replacementRole.role;
+      stateStaff.excludeMyClub = true;
+      stateStaff.sort = 'roleSkill';
+      updateStaffSortHeaders();
+    }
     el.filterStaffSearch.focus();
     refreshStaffFilters();
   }
@@ -1026,6 +1044,17 @@ function initEventListeners() {
   });
   document.getElementById('tab-btn-squad').addEventListener('click', () => switchTab('squad'));
   squadBoard.addEventListener('click', event => {
+    const replacement = event.target.closest('[data-staff-replacement]');
+    if (replacement) {
+      switchTab('staff');
+      resetStaffFilters('all', { role: replacement.dataset.staffReplacement, label: replacement.dataset.roleLabel });
+      return;
+    }
+    const staffProfile = event.target.closest('[data-squad-staff-profile]');
+    if (staffProfile) {
+      if (!el.btnScan.disabled) openStaffModal(Number(staffProfile.dataset.squadStaffProfile), staffProfile);
+      return;
+    }
     if (event.target.closest('[data-squad-staff]')) {
       switchTab('staff');
       resetStaffFilters('myclub');
@@ -1390,7 +1419,7 @@ function initEventListeners() {
         state.order = state.order === 'asc' ? 'desc' : 'asc';
       } else {
         state.sort = sortKey;
-        state.order = (sortKey === 'name' || sortKey === 'club') ? 'asc' : 'desc';
+        state.order = ['name', 'club', 'askingPriceEstimate'].includes(sortKey) ? 'asc' : 'desc';
       }
 
       updatePlayerSortHeaders();
@@ -1634,7 +1663,7 @@ function initEventListeners() {
         stateStaff.order = stateStaff.order === 'asc' ? 'desc' : 'asc';
       } else {
         stateStaff.sort = sortKey;
-        stateStaff.order = (sortKey === 'name' || sortKey === 'club' || sortKey === 'role') ? 'asc' : 'desc';
+        stateStaff.order = ['name', 'club', 'role', 'wageEstimate'].includes(sortKey) ? 'asc' : 'desc';
       }
 
       updateStaffSortHeaders();
@@ -1764,6 +1793,10 @@ const squadSection = document.getElementById('section-squad');
 const squadBoard = document.getElementById('squad-board');
 const squadStatus = document.getElementById('squad-status');
 let squadRequest;
+let formationPreset = '4-2-3-1';
+let formationPositions = [...squadFormation.formations[formationPreset]];
+let formationRoles = Array(11).fill('');
+let formationDraft = null;
 
 function switchTab(tab) {
   for (const [key, button, section] of [
@@ -1799,7 +1832,10 @@ async function loadSquadAnalysis() {
         'no-scan': 'กดโหลดข้อมูลเกมเพื่อเริ่มวิเคราะห์ทีม',
         empty: 'ยังไม่พบนักเตะของสโมสรนี้ในผลสแกน'
       }[data.status];
-      if (data.status === 'empty') squadBoard.innerHTML = renderSquadStaff(data.staffGroups);
+      if (data.status === 'empty') {
+        squadBoard.innerHTML = renderSquadStaff(data.staffGroups, data.staffContracts);
+        bindStaffContractHorizon(data.staffContracts);
+      }
       return;
     }
     squadBoard.dataset.scanId = data.scanId ?? '';
@@ -1811,7 +1847,7 @@ async function loadSquadAnalysis() {
       priorities.filter(slot => slot.status === 'reinforce').sort((a, b) => (b.target - b.count) - (a.target - a.count) || b.gap - a.gap)[0] ??
       priorities[0];
     squadBoard.innerHTML = `<nav class="squad-view-switch" aria-label="มุมมองวิเคราะห์ทีม">
-      ${['ภาพรวม', 'สัญญา', 'ปล่อยยืม', 'ดาวรุ่ง', 'ทีมงาน'].map((label, index) =>
+      ${['ขุมกำลังตามตำแหน่ง', 'สัญญา', 'ปล่อยยืม', 'ดาวรุ่ง', 'ทีมงาน', 'ความพร้อมตามแผน'].map((label, index) =>
         `<button type="button" class="btn btn-secondary btn-sm" aria-pressed="${index === 0}" aria-controls="squad-view-${index}">${label}</button>`).join('')}
       </nav>
       <div id="squad-view-0"><div class="squad-priority">
@@ -1835,7 +1871,9 @@ async function loadSquadAnalysis() {
       <div id="squad-view-1" hidden>${renderSquadContractPlans(data.contractPlans ?? [])}</div>
       <div id="squad-view-2" hidden>${renderSquadLoans(data.loanedPlayers ?? [], data.loanComparisonDate)}</div>
       <div id="squad-view-3" hidden>${renderSquadProspects(data.prospects ?? [], data.hasSquadTypes)}</div>
-      <div id="squad-view-4" hidden>${renderSquadStaff(data.staffGroups)}</div>`;
+      <div id="squad-view-4" hidden>${renderSquadStaff(data.staffGroups, data.staffContracts)}</div>
+      <div id="squad-view-5" hidden></div>`;
+    initFormationView(squadBoard.querySelector('#squad-view-5'), data);
     const views = [...squadBoard.querySelectorAll('.squad-view-switch button')];
     for (const button of views) button.addEventListener('click', () => {
       for (const item of views) {
@@ -1848,12 +1886,317 @@ async function loadSquadAnalysis() {
       squadBoard.querySelector('#squad-contract-results').innerHTML =
         renderSquadContractRows(data.contractPlans.find(plan => String(plan.months) === horizon.value));
     });
+    initSquadTableSort(squadBoard.querySelector('#squad-view-2'), data.loanedPlayers ?? [], renderSquadLoanRows);
+    initSquadTableSort(squadBoard.querySelector('#squad-view-3'), data.prospects ?? [], renderSquadProspectRows);
+    bindStaffContractHorizon(data.staffContracts);
   } catch (error) {
     if (!request.signal.aborted) squadStatus.textContent = 'โหลดผลวิเคราะห์ทีมไม่สำเร็จ';
   }
 }
 
-function renderSquadStaff(groups = {}) {
+function initFormationView(view, { formationPlayers, hasSquadTypes }) {
+  const { analyzeFormation, formationNeeds, formations, labels, positionRows, recommendFormations } = squadFormation;
+  let selected = formationPositions.length - 1;
+  let slots;
+  const positionOptions = [...labels].filter(([position]) => position !== 'GK').map(([position, label]) =>
+    `<option value="${position}">${label} (${position})</option>`).join('');
+  view.innerHTML = `<div class="formation-toolbar">
+    <label for="formation-preset">รูปแบบแผน</label>
+    <select id="formation-preset" class="form-select">
+      ${Object.keys(formations).map(name => `<option>${name}</option>`).join('')}
+      <option value="custom">ปรับเอง</option>
+      <optgroup id="formation-saved-options" label="แผนที่บันทึก" hidden></optgroup>
+    </select>
+    <button type="button" id="formation-plan-toggle" class="btn btn-secondary btn-sm" aria-expanded="false"
+      aria-controls="formation-plan-panel">บันทึกแผน <span id="formation-plan-count" class="text-muted"></span></button>
+    <button type="button" id="formation-recommend" class="btn btn-primary btn-sm" aria-expanded="false"
+      aria-controls="formation-recommendations">แนะนำแผนจากขุมกำลัง</button>
+    <p class="text-muted text-sm">เลือกช่องจากผังหรือรายชื่อเพื่อปรับตำแหน่ง</p>
+  </div>
+  <div class="formation-plan-store" id="formation-plan-panel" hidden>
+    <form class="formation-toolbar" id="formation-plan-form">
+      <label for="formation-plan-name">ชื่อแผน</label>
+      <input type="text" id="formation-plan-name" class="form-input" maxlength="60" required
+        placeholder="เช่น 3-5-2 เล่นริมเส้น">
+      <button type="submit" id="formation-plan-save" class="btn btn-secondary btn-sm" disabled>บันทึกแผน</button>
+      <button type="button" id="formation-plan-delete" class="btn btn-clear-filters btn-sm" disabled>ลบแผนที่เลือก</button>
+    </form>
+    <p class="text-muted text-sm" id="formation-plan-status" role="status"></p>
+  </div>
+  <section id="formation-recommendations" class="formation-recommendations" aria-label="แผนที่แนะนำจากขุมกำลัง" hidden></section>
+  <p class="squad-priority formation-summary" role="status"></p>
+  <div class="formation-grid">
+    <div>
+      <div class="formation-pitch" role="group" aria-label="ผังตำแหน่ง 11 คน"></div>
+      <section class="squad-position formation-needs" aria-labelledby="formation-needs-title">
+        <h3 id="formation-needs-title">ตำแหน่งที่ควรเสริม</h3>
+        <div class="formation-needs-list"></div>
+      </section>
+    </div>
+    <section class="squad-position formation-details" aria-labelledby="formation-list-title">
+      <h3 id="formation-list-title">รายชื่อผู้เล่นตามแผน</h3>
+      <div class="formation-slot-editor">
+        <label id="formation-slot-title" for="formation-position"></label>
+        <select id="formation-position" class="form-select"><option value="GK">ผู้รักษาประตู (GK)</option>${positionOptions}</select>
+        <label for="formation-role">บทบาท</label>
+        <select id="formation-role" class="form-select"></select>
+      </div>
+      <div class="formation-lineup-scroll">
+        <table class="formation-lineup" aria-labelledby="formation-list-title">
+          <thead><tr><th scope="col">ตำแหน่ง</th><th scope="col">ตัวจริง</th><th scope="col">สำรอง</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="formation-shared-reserves"></div>
+    </section>
+  </div>
+  <details class="squad-method"><summary>เกณฑ์การจัดทีม</summary>
+    <p>จัดจาก${hasSquadTypes ? 'นักเตะชุดใหญ่' : 'นักเตะในสโมสรที่สแกนได้ เนื่องจากไม่พบข้อมูลแยกชุดใหญ่'} ให้ครบตำแหน่งมากที่สุดก่อน ช่องที่มีคะแนนบทบาทเทียบได้จะใช้คะแนนเต็ม 20 และให้ตำแหน่งธรรมชาติได้เปรียบ 1 แต้ม ช่องอื่นใช้ความถนัดตำแหน่งและ CA ตัวสำรองหนึ่งคนลงแทนได้ครั้งละหนึ่งช่อง</p>
+  </details>`;
+  const preset = view.querySelector('#formation-preset');
+  const positionPicker = view.querySelector('#formation-position');
+  const rolePicker = view.querySelector('#formation-role');
+  const pitch = view.querySelector('.formation-pitch');
+  const lineup = view.querySelector('.formation-lineup tbody');
+  const shared = view.querySelector('.formation-shared-reserves');
+  const savedOptions = view.querySelector('#formation-saved-options');
+  const planName = view.querySelector('#formation-plan-name');
+  const planStatus = view.querySelector('#formation-plan-status');
+  const savePlan = view.querySelector('#formation-plan-save');
+  const deletePlan = view.querySelector('#formation-plan-delete');
+  const planToggle = view.querySelector('#formation-plan-toggle');
+  const planPanel = view.querySelector('#formation-plan-panel');
+  const draftOption = preset.querySelector('option[value="custom"]');
+  const recommend = view.querySelector('#formation-recommend');
+  const recommendations = view.querySelector('#formation-recommendations');
+  const savedPrefix = 'saved:';
+  if (formationPreset.startsWith(savedPrefix)) planName.value = formationPreset.slice(savedPrefix.length);
+  let savedPlans = new Map();
+  let planReady = false;
+  let savingPlan = false;
+  let suggestedPlans;
+
+  function currentPlanLabel() {
+    if (formationPreset.startsWith(savedPrefix)) return formationPreset.slice(savedPrefix.length);
+    if (formationPreset !== 'custom') return formationPreset;
+    if (!formationDraft) return 'ปรับเอง';
+    return `${formationDraft.name} · ${formationDraft.recommended ? 'แนะนำ' : 'ปรับแล้ว'}`;
+  }
+
+  function editCurrentPlan() {
+    const name = formationDraft?.name ?? (formationPreset !== 'custom' ? currentPlanLabel() : '');
+    formationDraft = name ? { name, recommended: false } : null;
+    formationPreset = 'custom';
+  }
+
+  function renderPlanControls() {
+    const name = planName.value.trim();
+    const full = savedPlans.size >= 3 && !savedPlans.has(name);
+    view.querySelector('#formation-plan-count').textContent = planReady ? `(${savedPlans.size}/3)` : '';
+    savePlan.disabled = !planReady || savingPlan || !name || full;
+    deletePlan.disabled = !planReady || savingPlan || !formationPreset.startsWith(savedPrefix);
+    deletePlan.hidden = !formationPreset.startsWith(savedPrefix);
+    preset.disabled = savingPlan;
+    planName.disabled = savingPlan;
+    draftOption.textContent = formationPreset === 'custom' ? currentPlanLabel() : 'ปรับเอง';
+    for (const button of recommendations.querySelectorAll('button[data-recommendation]')) {
+      const plan = suggestedPlans[Number(button.dataset.recommendation)];
+      const active = formationPreset === 'custom' && formationDraft?.recommended && formationDraft.name === plan.name;
+      button.disabled = savingPlan;
+      button.setAttribute('aria-pressed', String(Boolean(active)));
+      button.setAttribute('aria-label', active ? `กำลังใช้แผน ${plan.name}` : `ลองแผน ${plan.name}`);
+      button.textContent = active ? 'กำลังใช้' : 'ลองแผนนี้';
+    }
+  }
+
+  async function requestPlans(change) {
+    const response = await fetch('/api/formation-presets', change ? {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-FM27-Formation-Presets': '1' },
+      body: JSON.stringify(change)
+    } : undefined);
+    const data = await response.json();
+    if (!response.ok || !Array.isArray(data)) throw new Error(data.error || 'โหลดหรือบันทึกแผนไม่สำเร็จ');
+    if (!view.isConnected) return false;
+    savedPlans = new Map(data.map(plan => [plan.name, plan]));
+    savedOptions.replaceChildren(...data.map(plan => new Option(plan.name, savedPrefix + plan.name)));
+    savedOptions.hidden = data.length === 0;
+    planReady = true;
+    if (formationPreset.startsWith(savedPrefix) && !savedPlans.has(formationPreset.slice(savedPrefix.length))) {
+      formationPreset = 'custom';
+    }
+    preset.value = formationPreset;
+    renderPlanControls();
+    return true;
+  }
+
+  function renderSelection() {
+    for (const button of view.querySelectorAll('button[data-slot]')) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.slot) === selected));
+    }
+    const { position, sharedReserves } = slots[selected];
+    view.querySelector('#formation-slot-title').textContent = `ปรับตำแหน่งช่อง ${selected + 1} · ${position}`;
+    positionPicker.value = position;
+    positionPicker.disabled = position === 'GK';
+    positionPicker.options[0].disabled = position !== 'GK';
+    rolePicker.replaceChildren(new Option('ไม่กำหนดบทบาท', ''),
+      ...playerRoles.options(position).map(role => new Option(role, role)));
+    rolePicker.value = formationRoles[selected];
+    shared.innerHTML = sharedReserves.length ? `<p>ตัวสำรองที่แชร์กับช่องอื่น</p>
+      <ul>${sharedReserves.map(player => `<li>${renderSquadPlayerName(player)} <small class="text-muted">ช่อง ${player.slot + 1} · ${player.position}</small></li>`).join('')}</ul>` : '';
+  }
+
+  function update(suggestedPlan) {
+    slots = suggestedPlan?.slots ?? analyzeFormation(formationPositions, formationPlayers ?? [], formationRoles);
+    preset.value = formationPreset;
+    const filled = slots.filter(slot => slot.starter).length;
+    const natural = slots.filter(slot => slot.starter?.natural).length;
+    const reserves = slots.filter(slot => slot.reserve).length;
+    view.querySelector('.formation-summary').textContent = `${currentPlanLabel()} · ตัวจริง ${filled}/11 · ตำแหน่งธรรมชาติ ${natural}/11 · สำรองแยก ${reserves}/11`;
+    const needs = formationNeeds(slots);
+    const needsBySlot = new Map(needs.map(item => [item.index, item.reason]));
+    view.querySelector('.formation-needs-list').innerHTML = needs.length ? `<ul>${needs.map(({ index, reason }) =>
+      `<li><button type="button" class="btn btn-secondary btn-sm" data-slot="${index}">${slots[index].position} ${index + 1}</button>
+        <span>${escapeHtml(reason)}</span></li>`).join('')}</ul>` : '<p class="text-muted">มีตัวเลือกเพียงพอสำหรับแผนนี้ตามเกณฑ์ Tracker</p>';
+    pitch.innerHTML = positionRows.map(row => {
+      const columns = row.length === 1 ? [null, row[0], null] : row;
+      return `<div class="formation-pitch-row">${columns.map(column => `<div>${slots.map((slot, index) => {
+        if (slot.position !== column?.[0]) return '';
+        const warning = needsBySlot.get(index);
+        const status = escapeHtml(warning || 'มีตัวจริงและสำรอง');
+        return `<button type="button" data-slot="${index}" data-alert="${Boolean(warning)}"
+          aria-label="ช่อง ${index + 1} · ${column[1]} · ${status}" title="${status}">${slot.position}${warning ? ' <span aria-hidden="true">!</span>' : ''}</button>`;
+      }).join('')}</div>`).join('')}</div>`;
+    }).join('');
+    const playerCell = (player, missing, role) => player
+      ? `${renderSquadPlayerName(player)}<small>${player.natural ? '' : player.naturalKnown ? 'ตำแหน่งรอง · ' : 'เล่นได้ · '}CA ${Number.isFinite(player.ca) ? player.ca : '–'}${role
+        ? ' · บทบาท ' + (Number.isFinite(player.roleScore) ? player.roleScore.toFixed(1) + '/20' : '–') : ''}</small>`
+      : `<small>${missing}</small>`;
+    lineup.innerHTML = slots.map(({ position, role, starter, reserve, sharedReserves }, index) => `<tr>
+      <th scope="row"><button type="button" data-slot="${index}" aria-label="ช่อง ${index + 1} · ${labels.get(position)}">${position} <small>${index + 1}</small></button>
+        ${role ? `<small class="formation-row-role">${escapeHtml(role)}</small>` : ''}</th>
+      <td>${playerCell(starter, 'ขาดตัวจริง', role)}</td>
+      <td>${playerCell(reserve, sharedReserves.length ? 'ใช้สำรองร่วม' : '–', role)}</td>
+    </tr>`).join('');
+    renderSelection();
+    renderPlanControls();
+  }
+
+  planToggle.addEventListener('click', () => {
+    planPanel.hidden = !planPanel.hidden;
+    planToggle.setAttribute('aria-expanded', String(!planPanel.hidden));
+    if (!planPanel.hidden) planName.focus();
+  });
+  recommend.addEventListener('click', () => {
+    recommendations.hidden = !recommendations.hidden;
+    recommend.setAttribute('aria-expanded', String(!recommendations.hidden));
+    if (recommendations.hidden || suggestedPlans) return;
+    suggestedPlans = recommendFormations(formationPlayers ?? []);
+    recommendations.innerHTML = suggestedPlans.length ? `
+      <p class="text-muted text-sm">เทียบจากตำแหน่งที่ลงได้ ความพร้อมของสำรอง และคะแนนบทบาท</p>
+      <ol class="formation-recommendation-list">${suggestedPlans.map(({ name, filled, natural, reserves, roleAverage, rolesScored, slots, needs }, index) => {
+        const firstNeed = needs[0];
+        const concern = firstNeed ? `${labels.get(slots[firstNeed.index].position)} · ${firstNeed.reason}` : 'มีตัวเลือกเพียงพอตามเกณฑ์ Tracker';
+        return `<li class="squad-position">
+          <h3>${name}</h3>
+          <p>ตัวจริง ${filled}/11 · ตำแหน่งธรรมชาติ ${natural} · สำรองแยก ${reserves}/11</p>
+          ${roleAverage === null ? '' : `<p class="text-muted">บทบาทเฉลี่ย ${roleAverage.toFixed(1)}/20 · ประเมินได้ ${rolesScored} คน</p>`}
+          <p class="text-muted">${escapeHtml(concern)}</p>
+          <button type="button" class="btn btn-secondary btn-sm" data-recommendation="${index}" aria-label="ลองแผน ${name}">ลองแผนนี้</button>
+        </li>`;
+      }).join('')}</ol>` : '<p class="text-muted" role="status">ยังไม่มีข้อมูลผู้เล่นสำหรับแนะนำแผน</p>';
+    renderPlanControls();
+  });
+  recommendations.addEventListener('click', event => {
+    const button = event.target.closest('button[data-recommendation]');
+    if (!button || savingPlan) return;
+    const plan = suggestedPlans[Number(button.dataset.recommendation)];
+    formationPreset = 'custom';
+    formationDraft = { name: plan.name, recommended: true };
+    formationPositions = plan.slots.map(slot => slot.position);
+    formationRoles = plan.slots.map(slot => slot.role);
+    planName.value = '';
+    planStatus.textContent = '';
+    selected = plan.needs[0]?.index ?? 0;
+    update(plan);
+  });
+  view.addEventListener('click', event => {
+    const tile = event.target.closest('button[data-slot]');
+    if (!tile) return;
+    selected = Number(tile.dataset.slot);
+    renderSelection();
+  });
+  preset.addEventListener('change', () => {
+    if (preset.value === 'custom') {
+      editCurrentPlan();
+      update();
+      return;
+    }
+    formationPreset = preset.value;
+    formationDraft = null;
+    if (formationPreset.startsWith(savedPrefix)) {
+      const saved = savedPlans.get(formationPreset.slice(savedPrefix.length));
+      formationPositions = [...saved.positions];
+      formationRoles = [...saved.roles];
+      planName.value = saved.name;
+    } else if (formationPreset !== 'custom') {
+      formationPositions = [...formations[formationPreset]];
+      formationRoles = Array(11).fill('');
+      planName.value = '';
+    }
+    update();
+  });
+  positionPicker.addEventListener('change', () => {
+    formationPositions[selected] = positionPicker.value;
+    if (!playerRoles.options(positionPicker.value).includes(formationRoles[selected])) formationRoles[selected] = '';
+    editCurrentPlan();
+    update();
+  });
+  rolePicker.addEventListener('change', () => {
+    formationRoles[selected] = rolePicker.value;
+    editCurrentPlan();
+    update();
+  });
+  planName.addEventListener('input', renderPlanControls);
+  view.querySelector('#formation-plan-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (savePlan.disabled) return;
+    const name = planName.value.trim();
+    if (savedPlans.has(name) && !confirm(`บันทึกทับแผน “${name}” หรือไม่?`)) return;
+    savingPlan = true;
+    renderPlanControls();
+    try {
+      const positions = [...formationPositions];
+      const roles = [...formationRoles];
+      if (!await requestPlans({ action: 'save', name, positions, roles })) return;
+      if (positions.every((pos, i) => pos === formationPositions[i] && roles[i] === formationRoles[i])) {
+        formationPreset = savedPrefix + name;
+        formationDraft = null;
+      }
+      planStatus.textContent = `บันทึกแผน “${name}” แล้ว`;
+      update();
+    } catch (error) { planStatus.textContent = error.message; }
+    finally { savingPlan = false; renderPlanControls(); }
+  });
+  deletePlan.addEventListener('click', async () => {
+    if (deletePlan.disabled) return;
+    const name = formationPreset.slice(savedPrefix.length);
+    if (!confirm(`ลบแผน “${name}” หรือไม่?`)) return;
+    savingPlan = true;
+    renderPlanControls();
+    try {
+      if (!await requestPlans({ action: 'delete', name })) return;
+      planName.value = '';
+      planStatus.textContent = `ลบแผน “${name}” แล้ว`;
+      update();
+    } catch (error) { planStatus.textContent = error.message; }
+    finally { savingPlan = false; renderPlanControls(); }
+  });
+  update();
+  requestPlans().catch(error => { planStatus.textContent = error.message; });
+}
+
+function renderSquadStaff(groups = {}, contracts) {
   const categories = [
     ['coaching', 'ฝึกสอน'],
     ['recruitment', 'สรรหา'],
@@ -1874,7 +2217,36 @@ function renderSquadStaff(groups = {}) {
           : '<p class="text-muted text-sm">ไม่พบในผลสแกน</p>'}
       </article>`;
     }).join('')}</div>
+    <section class="squad-prospects" aria-labelledby="staff-contract-plan-title">
+      <div class="squad-view-heading">
+        <h3 id="staff-contract-plan-title">วางแผนสัญญาและหาคนแทน</h3>
+        ${contracts ? '<label>สัญญาหมดภายใน <select id="squad-staff-horizon" class="form-select form-select-sm"><option value="6">6 เดือน</option><option value="12">12 เดือน</option></select></label>' : ''}
+      </div>
+      ${contracts ? `<div id="squad-staff-contract-results">${renderStaffContractPlan(contracts, '6')}</div>`
+        : '<p class="text-muted">ต้องมีวันที่ในเกมและสโมสรที่กำลังคุมเพื่อวางแผนสัญญา</p>'}
+    </section>
   </section>`;
+}
+
+function renderStaffContractPlan(contracts, horizon) {
+  const rows = contracts.expiring.filter(person => horizon === '12' || person.end <= contracts.sixMonthCutoff);
+  return `<p class="text-muted">${rows.length} คนจะหมดสัญญา${contracts.unknown ? ` · ${contracts.unknown} คนไม่ทราบวันหมดสัญญา` : ''}</p>
+    ${rows.length ? `<div class="table-wrapper"><table class="data-table">
+      <thead><tr><th scope="col">ทีมงาน</th><th scope="col">ตำแหน่ง</th><th scope="col">สัญญาหมด</th><th scope="col">ค่าเหนื่อย</th><th scope="col">ตัวแทน</th></tr></thead>
+      <tbody>${rows.map(person => `<tr>
+        <td><button type="button" class="player-name player-name-button" data-squad-staff-profile="${Number(person.id)}">${escapeHtml(person.name)}</button></td>
+        <td>${escapeHtml(person.role)}</td><td>${formatGameDate(person.end)}</td>
+        <td>${formatWeeklyWage(person.wage, '–', '/w')}</td>
+        <td><button type="button" class="btn btn-secondary btn-sm" data-staff-replacement="${escapeHtml(person.roleId)}"
+          data-role-label="${escapeHtml(person.role)}">หาคนแทน</button></td>
+      </tr>`).join('')}</tbody></table></div>` : '<p>ไม่มีทีมงานหมดสัญญาในช่วงนี้</p>'}`;
+}
+
+function bindStaffContractHorizon(contracts) {
+  const horizon = squadBoard.querySelector('#squad-staff-horizon');
+  if (horizon) horizon.addEventListener('change', () => {
+    squadBoard.querySelector('#squad-staff-contract-results').innerHTML = renderStaffContractPlan(contracts, horizon.value);
+  });
 }
 
 function renderSquadPlayerName(player) {
@@ -1884,29 +2256,71 @@ function renderSquadPlayerName(player) {
     : `<strong>${name}</strong>`;
 }
 
+function renderSquadSortHeadings(columns) {
+  return columns.map(([key, label]) =>
+    `<th scope="col"><button type="button" class="table-sort-button" data-squad-sort="${key}">${label}</button></th>`).join('');
+}
+
+function initSquadTableSort(view, rows, renderRows) {
+  const headings = [...view.querySelectorAll('button[data-squad-sort]')].map(button => button.closest('th'));
+  const tbody = view.querySelector('tbody');
+  const textOrder = new Intl.Collator('th', { sensitivity: 'base' });
+  for (const heading of headings) heading.querySelector('button').addEventListener('click', event => {
+    const key = event.currentTarget.dataset.squadSort;
+    const previous = heading.getAttribute('aria-sort');
+    const ascending = previous ? previous === 'descending' : !['ca', 'pa', 'caPa', 'caChange'].includes(key);
+    const direction = ascending ? 1 : -1;
+
+    function compareNumber(a, b, allowZeroOrLower = false) {
+      const knownA = Number.isFinite(a) && (allowZeroOrLower || a > 0);
+      const knownB = Number.isFinite(b) && (allowZeroOrLower || b > 0);
+      return Number(knownB) - Number(knownA) ||
+        direction * ((knownA ? a : 0) - (knownB ? b : 0));
+    }
+
+    const sorted = [...rows].sort((a, b) => {
+      if (key === 'caPa') return compareNumber(a.ca, b.ca) || compareNumber(a.pa, b.pa);
+      if (['age', 'ca', 'pa', 'caChange'].includes(key)) return compareNumber(a[key], b[key], key === 'caChange');
+      const textA = a[key] || '';
+      const textB = b[key] || '';
+      return Number(!textA) - Number(!textB) || direction * textOrder.compare(textA, textB);
+    });
+    for (const other of headings) other.removeAttribute('aria-sort');
+    heading.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+    tbody.innerHTML = renderRows(sorted);
+  });
+}
+
 function renderSquadLoans(players, comparisonDate) {
   return `<section class="squad-prospects" aria-labelledby="squad-loans-title">
     <h3 id="squad-loans-title">นักเตะปล่อยยืมและแผนกลับทีม</h3>
     <p class="text-muted">${players.length} คนที่มีสโมสรเราเป็นต้นสังกัดและอยู่กับทีมอื่นในรอบสแกนนี้
       ${comparisonDate ? ` · เทียบ CA กับรอบ ${formatGameDate(comparisonDate)}` : ' · ยังไม่มีรอบก่อนหน้าสำหรับเทียบ CA'}</p>
     ${players.length ? `<div class="table-wrapper"><table class="data-table">
-      <thead><tr><th scope="col">นักเตะ</th><th scope="col">สโมสรปัจจุบัน</th><th scope="col">ตำแหน่งหลัก</th><th scope="col">CA / PA</th><th scope="col">CA เทียบรอบก่อน</th><th scope="col">เมื่อกลับทีม</th></tr></thead>
-      <tbody>${players.map(player => {
-        const { depth, caChange } = player;
-        const benchmark = depth?.benchmark;
-        const notes = [];
-        if (depth && depth.count < depth.target) notes.push(`ชุดใหญ่มี ${depth.count} คน · แนะนำ ${depth.target} คน`);
-        if (benchmark?.ca > 0 && player.ca > 0) {
-          const gap = player.ca - benchmark.ca;
-          notes.push(`CA ${gap === 0 ? 'เท่ากับ' : (gap > 0 ? 'สูงกว่า ' : 'ต่ำกว่า ') + Math.abs(gap) + ' แต้ม ·'} ${escapeHtml(benchmark.name)}`);
-        }
-        return `<tr><td>${renderSquadPlayerName(player)}<br><span class="text-muted">${Number(player.age) || '–'} ปี</span></td>
-          <td>${escapeHtml(player.currentClub)}${player.div ? `<br><span class="text-muted">${escapeHtml(player.div)}</span>` : ''}</td>
-          <td>${escapeHtml(player.position || '–')}</td><td>${Number(player.ca) || '–'} / ${Number(player.pa) || '–'}</td>
-          <td>${caChange == null ? 'ไม่มีข้อมูลเทียบ' : (caChange > 0 ? '+' : '') + caChange + ' CA'}</td>
-          <td>${notes.join('<br>') || '–'}</td></tr>`;
-      }).join('')}</tbody></table></div>` : '<p>ไม่พบนักเตะที่ปล่อยยืมจากข้อมูลรอบนี้</p>'}
+      <thead><tr>
+        ${renderSquadSortHeadings([['name', 'นักเตะ'], ['currentClub', 'สโมสรปัจจุบัน'], ['position', 'ตำแหน่งหลัก'],
+          ['caPa', 'CA / PA'], ['caChange', 'CA เทียบรอบก่อน']])}
+        <th scope="col">เมื่อกลับทีม</th></tr></thead>
+      <tbody>${renderSquadLoanRows(players)}</tbody></table></div>` : '<p>ไม่พบนักเตะที่ปล่อยยืมจากข้อมูลรอบนี้</p>'}
   </section>`;
+}
+
+function renderSquadLoanRows(players) {
+  return players.map(player => {
+    const { depth, caChange } = player;
+    const benchmark = depth?.benchmark;
+    const notes = [];
+    if (depth && depth.count < depth.target) notes.push(`ชุดใหญ่มี ${depth.count} คน · แนะนำ ${depth.target} คน`);
+    if (benchmark?.ca > 0 && player.ca > 0) {
+      const gap = player.ca - benchmark.ca;
+      notes.push(`CA ${gap === 0 ? 'เท่ากับ' : (gap > 0 ? 'สูงกว่า ' : 'ต่ำกว่า ') + Math.abs(gap) + ' แต้ม ·'} ${escapeHtml(benchmark.name)}`);
+    }
+    return `<tr><td>${renderSquadPlayerName(player)}<br><span class="text-muted">${Number(player.age) || '–'} ปี</span></td>
+      <td>${escapeHtml(player.currentClub)}${player.div ? `<br><span class="text-muted">${escapeHtml(player.div)}</span>` : ''}</td>
+      <td>${escapeHtml(player.position || '–')}</td><td>${Number(player.ca) || '–'} / ${Number(player.pa) || '–'}</td>
+      <td>${caChange == null ? 'ไม่มีข้อมูลเทียบ' : (caChange > 0 ? '+' : '') + caChange + ' CA'}</td>
+      <td>${notes.join('<br>') || '–'}</td></tr>`;
+  }).join('');
 }
 
 function renderSquadContractPlans(plans) {
@@ -1940,15 +2354,11 @@ function renderSquadProspects(prospects, hasSquadTypes) {
   const content = prospects.length ? `
     <div class="table-wrapper">
       <table class="data-table">
-        <thead><tr><th scope="col">นักเตะ</th><th scope="col">อายุ</th><th scope="col">ตำแหน่งหลัก</th><th scope="col">CA</th><th scope="col">PA</th><th scope="col">เทียบกับชุดใหญ่</th></tr></thead>
-        <tbody>${prospects.map(prospect => {
-          const notes = [];
-          if (prospect.nearBackup) notes.push(`${prospect.ca >= prospect.reserveCA ? 'CA ถึงระดับ' : 'CA ใกล้ระดับ'} ${escapeHtml(prospect.reserveName)} (CA ${prospect.reserveCA})`);
-          if (prospect.starterPotential) notes.push(`PA ถึง CA ของ ${escapeHtml(prospect.starterName)} (CA ${prospect.starterCA})`);
-          return `<tr><td>${renderSquadPlayerName(prospect)}</td><td>${prospect.age}</td>
-            <td>${prospect.label}</td><td>${Number(prospect.ca) || '–'}</td><td>${Number(prospect.pa) || '–'}</td>
-            <td>${notes.join(' · ')}</td></tr>`;
-        }).join('')}</tbody>
+        <thead><tr>
+          ${renderSquadSortHeadings([['name', 'นักเตะ'], ['age', 'อายุ'], ['label', 'ตำแหน่งหลัก'], ['ca', 'CA'], ['pa', 'PA']])}
+          <th scope="col">เทียบกับชุดใหญ่</th>
+        </tr></thead>
+        <tbody>${renderSquadProspectRows(prospects)}</tbody>
       </table>
     </div>` : `<p>${hasSquadTypes ? 'ยังไม่พบดาวรุ่งที่เข้าเกณฑ์เทียบกับชุดใหญ่' : 'ยังแยกผู้เล่นชุดใหญ่จากข้อมูลสแกนรอบนี้ไม่ได้'}</p>`;
   return `<section class="squad-prospects" aria-labelledby="squad-prospects-title">
@@ -1958,7 +2368,19 @@ function renderSquadProspects(prospects, hasSquadTypes) {
   </section>`;
 }
 
+function renderSquadProspectRows(prospects) {
+  return prospects.map(prospect => {
+    const notes = [];
+    if (prospect.nearBackup) notes.push(`${prospect.ca >= prospect.reserveCA ? 'CA ถึงระดับ' : 'CA ใกล้ระดับ'} ${escapeHtml(prospect.reserveName)} (CA ${prospect.reserveCA})`);
+    if (prospect.starterPotential) notes.push(`PA ถึง CA ของ ${escapeHtml(prospect.starterName)} (CA ${prospect.starterCA})`);
+    return `<tr><td>${renderSquadPlayerName(prospect)}</td><td>${Number(prospect.age) || '–'}</td>
+      <td>${escapeHtml(prospect.label || '–')}</td><td>${Number(prospect.ca) || '–'}</td><td>${Number(prospect.pa) || '–'}</td>
+      <td>${notes.join(' · ')}</td></tr>`;
+  }).join('');
+}
+
 function applyStaffPreset(preset) {
+  stateStaff.excludeMyClub = false;
   staffPreferredRole.checked = false;
   stateStaff.preset = preset;
   stateStaff.category = 'all';
@@ -1973,7 +2395,7 @@ function applyStaffPreset(preset) {
 
   if (preset === 'five_star') {
     stateStaff.category = 'coaching';
-    stateStaff.sort = 'coachStars';
+    stateStaff.sort = 'roleSkill';
     stateStaff.order = 'desc';
     if (el.filterStaffRole) el.filterStaffRole.value = 'cat:coaching';
     if (el.filterStaffStatus) el.filterStaffStatus.value = 'any';
@@ -2384,7 +2806,7 @@ async function loadPlayers() {
   } catch (err) {
     if (request.signal.aborted) return;
     console.error('Failed to load players:', err);
-    el.tableBody.innerHTML = `<tr><td colspan="11" class="text-center py-8 text-red">เกิดข้อผิดพลาดในการโหลดข้อมูล</td></tr>`;
+    el.tableBody.innerHTML = `<tr><td colspan="12" class="text-center py-8 text-red">เกิดข้อผิดพลาดในการโหลดข้อมูล</td></tr>`;
   } finally {
     if (playerListRequest === request) {
       playerListRequest = null;
@@ -2416,7 +2838,7 @@ function renderTable(players, comparisonDate, refCode) {
     const message = state.preset === 'shortlist' && !readShortlist(refCode).length
       ? 'ยังไม่มีนักเตะใน Shortlist ของเซฟนี้ กดดาวข้างชื่อนักเตะเพื่อเพิ่ม'
       : 'ไม่พบข้อมูลนักเตะที่ตรงกับเงื่อนไข';
-    el.tableBody.innerHTML = `<tr><td colspan="11" class="text-center py-8 text-muted">${message}</td></tr>`;
+    el.tableBody.innerHTML = `<tr><td colspan="12" class="text-center py-8 text-muted">${message}</td></tr>`;
     return;
   }
 
@@ -2468,6 +2890,7 @@ function renderTable(players, comparisonDate, refCode) {
         <td class="text-right">${growthBadge}</td>
         <td class="text-center text-secondary player-table-secondary">${transferInterestLabels.get(p.transferInterest) ?? '–'}</td>
         <td class="text-right text-secondary font-mono player-table-secondary">${valueStr}</td>
+        <td class="text-right text-secondary font-mono player-table-secondary player-fee-cell">${formatAskingPrice(p.askingPriceEstimate)}</td>
         <td class="text-right text-muted font-mono player-table-secondary weekly-wage-cell">${wageStr}</td>
       </tr>
     `;
@@ -2485,6 +2908,7 @@ let staffProfileOpener = null;
 let staffProfileRequest;
 
 function closePlayerModal() {
+  playerProjectionRequest?.abort();
   const restore = playerProfileReturn;
   playerProfileReturn = null;
   el.modal.style.display = 'none';
@@ -2499,9 +2923,10 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
   try {
     const res = await fetch(`/api/player/${id}`);
     if (!res.ok) throw new Error('Player not found');
-    const { player, preferredFoot, reputationLabel, contractEnd, transferStatuses = [], trend, refCode, scanId, profileComparisons } = await res.json();
+    const { player, preferredFoot, reputationLabel, contractEnd, askingPriceEstimate, transferStatuses = [], trend, refCode, scanId, profileComparisons } = await res.json();
     if (expectedRef && (refCode !== expectedRef || state.refCode !== expectedRef || el.btnScan.disabled)) return;
     if (expectedScanId && (scanId !== expectedScanId || el.btnScan.disabled)) return;
+    playerProjectionRequest?.abort();
     document.getElementById('btn-compare-player').onclick = () => openPlayerComparison(player, refCode, scanId);
     document.getElementById('btn-player-replacement').onclick = () => openPlayerReplacement(player, refCode, scanId);
     const star = document.getElementById('modal-shortlist');
@@ -2511,7 +2936,7 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
     star.onclick = event => toggleShortlistStar(event, star);
     setShortlistStar(star, readShortlist(refCode).includes(Number(player.id)));
 
-    currentPlayerName = player.name;
+    currentPlayerName = (typeof player.fullName === 'string' && player.fullName.trim()) || player.name;
     if (el.btnCopyPlayerName) {
       el.btnCopyPlayerName.classList.remove('copied');
       el.btnCopyPlayerName.innerHTML = `<span class="copy-icon">📋</span> <span class="copy-label">คัดลอกชื่อ</span>`;
@@ -2544,6 +2969,7 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
     height.textContent = height.hidden ? '' : `${player.height} ซม.`;
     document.getElementById('modal-reputation').textContent = reputationLabel ?? 'ไม่ระบุ';
     document.getElementById('modal-value').textContent = formatCurrency(player.value);
+    document.getElementById('modal-asking-price').textContent = formatAskingPrice(askingPriceEstimate);
     const foot = footLabels.get(preferredFoot);
     document.getElementById('modal-foot').textContent = preferredFoot === 'both'
       ? 'ถนัดทั้งสองเท้า' : foot ? `ถนัดเท้า${foot}` : 'ไม่ระบุเท้าถนัด';
@@ -2589,13 +3015,37 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
     const attrsGrid = document.getElementById('modal-attrs-grid');
     const isGoalkeeper = (player.pos || '').split(',').some(position => position.trim() === 'GK');
     const mode = document.getElementById('modal-attribute-mode');
+    const baselineLabel = document.getElementById('modal-attribute-baseline');
+    const projectionToggle = document.getElementById('modal-pa-projection');
+    const projectionStatus = document.getElementById('modal-pa-projection-status');
+    const projectionKey = document.getElementById('modal-attribute-projection-key');
+    let projection;
+    const renderProjectionStatus = () => {
+      if (!projectionToggle.checked) {
+        projectionStatus.textContent = '';
+      } else if (!projection) {
+        projectionStatus.textContent = 'กำลังประเมินค่าพลัง…';
+      } else if (projection.status === 'ok') {
+        projectionStatus.textContent = `CA ปัจจุบัน ${projection.currentCA} → CA ประมาณ ${projection.estimatedCA} · PA เป้าหมาย ${projection.targetCA} · คำนวณตามน้ำหนักของตำแหน่งหลัก`;
+      } else {
+        projectionStatus.textContent = projection.status === 'error'
+          ? 'โหลดค่าประมาณการไม่สำเร็จ ลองปิดแล้วเปิดอีกครั้ง'
+          : 'ข้อมูลยังไม่พอสำหรับประเมินค่าพลังเมื่อถึง PA';
+      }
+    };
     const renderAttributes = () => {
       const round = mode.value === 'first' ? firstAttributes : previous;
-      const previousAttributes = round?.attributes;
+      const showProjection = projectionToggle.checked;
+      const previousAttributes = showProjection ? null : round?.attributes;
+      const projectedAttributes = showProjection && projection?.status === 'ok' ? projection.attributes : null;
       const goalkeepingOpen = attrsGrid.querySelector('.player-goalkeeping')?.open;
-      document.getElementById('modal-attribute-baseline').textContent = previousAttributes
+      mode.closest('.attribute-comparison-controls').hidden = showProjection;
+      baselineLabel.hidden = showProjection;
+      projectionKey.hidden = !projectedAttributes;
+      baselineLabel.textContent = previousAttributes
         ? `เทียบกับรอบ ${formatGameDate(round.date)}`
         : `ไม่มีข้อมูลเทียบ${round ? ' · ' + formatGameDate(round.date) : ''}`;
+      renderProjectionStatus();
       attrsGrid.innerHTML = getProfileAttributeColumns(isGoalkeeper).map(groups => {
         const cards = groups.map(([catName, list, collapsible]) => {
           const rows = list.map(attr => {
@@ -2609,7 +3059,14 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
             const previous = previousAttributes?.[attr];
             let baseline = '';
             let change = '';
-            if (Number.isFinite(previous) && Number.isFinite(val)) {
+            const projected = projectedAttributes?.[attr];
+            if (Number.isInteger(projected) && projected >= 1 && projected <= 20) {
+              const cost = projection.costs?.[attr];
+              const tooltip = Number.isFinite(cost)
+                ? `เพิ่ม 1 แต้ม ใช้ประมาณ ${cost.toFixed(2)} CA`
+                : 'คงค่าพลังปัจจุบัน';
+              change = `<span class="text-muted" aria-hidden="true">→</span><span class="attr-val attr-val-projected" aria-label="ค่าประมาณ ${projected}" title="${tooltip}">${projected}</span>`;
+            } else if (Number.isFinite(previous) && Number.isFinite(val)) {
               baseline = `<span class="attribute-previous" title="ค่าจากรอบที่เลือก">${previous}</span><span class="text-muted" aria-hidden="true">→</span>`;
               const delta = val - previous;
               const direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'steady';
@@ -2642,6 +3099,29 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
     attrsGrid.replaceChildren();
     mode.value = 'previous';
     mode.onchange = renderAttributes;
+    projectionToggle.checked = false;
+    projectionToggle.onchange = async () => {
+      playerProjectionRequest?.abort();
+      if (projection?.status === 'error') projection = undefined;
+      renderAttributes();
+      if (!projectionToggle.checked || projection) return;
+
+      const request = new AbortController();
+      playerProjectionRequest = request;
+      try {
+        const response = await fetch(`/api/player/${encodeURIComponent(id)}/pa-projection`, { signal: request.signal });
+        if (!response.ok) throw new Error('Projection unavailable');
+        const result = await response.json();
+        if (request.signal.aborted) return;
+        if (result.playerId !== Number(player.id) || result.refCode !== refCode || result.scanId !== scanId) {
+          throw new Error('Projection belongs to another scan');
+        }
+        projection = result;
+      } catch {
+        if (!request.signal.aborted) projection = { status: 'error' };
+      }
+      if (!request.signal.aborted) renderAttributes();
+    };
     renderAttributes();
 
     // Personality Stats
@@ -2653,9 +3133,15 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
     pGrid.innerHTML = renderPersonalityGrid({ ...personalityStats, ...hiddenStats });
 
     if (el.modal.style.display === 'none') playerProfileOpener = opener;
+    const details = el.modal.querySelector('.player-modal-details');
+    el.modal.classList.remove('player-profile-compact');
     el.modal.style.display = 'flex';
     el.modalClose.focus({ preventScroll: true });
-    el.modal.querySelector('.player-modal-details').scrollTop = 0;
+    details.scrollTop = 0;
+    details.onscroll = () => {
+      const compact = el.modal.classList.contains('player-profile-compact');
+      el.modal.classList.toggle('player-profile-compact', details.scrollTop >= (compact ? 12 : 32));
+    };
     el.modal.querySelector('.player-modal-overview').scrollTop = 0;
     return true;
   } catch (err) {
@@ -3116,6 +3602,13 @@ function formatCurrency(val) {
   return `£${val.toLocaleString()}`;
 }
 
+function formatAskingPrice(range) {
+  if (!range) return '–';
+  const low = formatCurrency(range.low);
+  const high = formatCurrency(range.high);
+  return low === high ? low : `${low}–${high}`;
+}
+
 function renderPrimaryNationality(value) {
   const primary = Array.isArray(value) ? value.find(name => typeof name === 'string' && name.trim()) : value;
   const name = typeof primary === 'string' ? primary.trim() : '';
@@ -3417,7 +3910,7 @@ async function loadStaff() {
     console.error('Failed to load staff:', err);
     el.staffTableBody.innerHTML = `
       <tr>
-        <td colspan="9" class="text-center py-8 text-red">
+        <td colspan="10" class="text-center py-8 text-red">
           เกิดข้อผิดพลาดในการโหลดข้อมูลทีมงาน: ${escapeHtml(err.message)}
         </td>
       </tr>
@@ -3434,7 +3927,7 @@ function renderStaffTable(staffList) {
   if (!staffList || staffList.length === 0) {
     el.staffTableBody.innerHTML = `
       <tr>
-        <td colspan="9" class="text-center py-8 text-muted">
+        <td colspan="10" class="text-center py-8 text-muted">
           🔍 ไม่พบทีมงานที่ตรงกับเงื่อนไขการค้นหา
         </td>
       </tr>
@@ -3521,6 +4014,7 @@ function renderStaffTable(staffList) {
           </div>
         </td>
         <td class="text-right text-sm text-muted font-mono weekly-wage-cell">${wageStr}</td>
+        <td class="text-right text-sm text-secondary font-mono weekly-wage-cell">${formatAskingPrice(s.wageEstimate)}</td>
       </tr>
     `;
   }).join('');
@@ -3564,6 +4058,13 @@ async function openStaffModal(id, opener = document.activeElement) {
   document.getElementById('staff-contract-section').hidden = true;
   document.getElementById('staff-training-section').hidden = true;
   el.staffModal.style.display = 'flex';
+  el.staffModal.classList.remove('player-profile-compact');
+  const details = el.staffModal.querySelector('.player-modal-details');
+  details.scrollTop = 0;
+  details.onscroll = () => {
+    const compact = el.staffModal.classList.contains('player-profile-compact');
+    el.staffModal.classList.toggle('player-profile-compact', details.scrollTop >= (compact ? 12 : 32));
+  };
   el.staffModalClose.focus({ preventScroll: true });
 
   try {
@@ -3579,7 +4080,7 @@ async function openStaffModal(id, opener = document.activeElement) {
     el.staffModalName.textContent = s.name;
     staffId.hidden = s.id == null;
     staffId.textContent = staffId.hidden ? '' : `ID ${s.id}`;
-    currentStaffName = s.name;
+    currentStaffName = s.fullName?.trim() || s.name;
     if (el.btnCopyStaffName) {
       el.btnCopyStaffName.disabled = false;
       el.btnCopyStaffName.classList.remove('copied');
@@ -3617,6 +4118,7 @@ async function openStaffModal(id, opener = document.activeElement) {
 
     const contract = [
       ['ค่าเหนื่อยต่อสัปดาห์', formatWeeklyWage(s.wage, 'ไม่ระบุ')],
+      ['งบค่าเหนื่อย (ประมาณ/สัปดาห์)', formatAskingPrice(s.wageEstimate)],
       ['สถานะการจ้างงาน', s.isFreeAgent ? 'ว่างงาน' : 'มีสังกัด'],
       ['สัญญาหมด', formatGameDate(s.expires) || 'ไม่ระบุ'],
       ['ชื่อเสียง', s.worldRep > 0 || s.curRep > 0 ? s.repLabel.split(' (')[0] : 'ไม่ระบุ']

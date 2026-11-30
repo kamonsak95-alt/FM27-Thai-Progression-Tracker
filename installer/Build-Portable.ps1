@@ -1,11 +1,14 @@
 param(
     [Parameter(Mandatory)] [string] $OutputFolder,
     [string] $NodeArchive,
-    [string] $Version
+    [string] $Version,
+    [string] $ScannerExe
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+if (!$ScannerExe) { $ScannerExe = Join-Path $root 'bin/FMSuperScout.Scanner.exe' }
+$scanner = (Resolve-Path -LiteralPath $ScannerExe).Path
 $versionFile = Join-Path $root 'package.json'
 if (!$Version) { $Version = (Get-Content -LiteralPath $versionFile -Raw | ConvertFrom-Json).version }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
@@ -26,7 +29,8 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $item) -Destination $app -Recurse
     }
     $bin = (New-Item -ItemType Directory -Path (Join-Path $app 'bin')).FullName
-    Copy-Item -LiteralPath (Join-Path $root 'bin/FMSuperScout.Scanner.exe'),(Join-Path $root 'bin/notices') -Destination $bin -Recurse
+    Copy-Item -LiteralPath $scanner -Destination (Join-Path $bin 'FMSuperScout.Scanner.exe')
+    Copy-Item -LiteralPath (Join-Path $root 'bin/notices') -Destination $bin -Recurse
     $pkg = Get-Content -LiteralPath $versionFile -Raw | ConvertFrom-Json
     $pkg.version = $Version
     [IO.File]::WriteAllText((Join-Path $app 'package.json'), ($pkg | ConvertTo-Json -Depth 30))

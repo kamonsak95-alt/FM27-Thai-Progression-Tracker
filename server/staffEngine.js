@@ -1,4 +1,5 @@
 const { foldSearchText } = require('./searchText');
+const { getContractEnd, addContractMonths } = require('./contractDates');
 
 const STAFF_ATTR_MAP = {
   Aanvallen: { key: 'attacking', nameTh: 'การฝึกสอนเกมรุก', nameEn: 'Attacking' },
@@ -326,6 +327,7 @@ function normalizeStaff(s) {
   return {
     id: s.id,
     name: s.name,
+    fullName: typeof s.fullName === 'string' ? s.fullName.trim() || null : null,
     age: s.age || 0,
     club: s.club || null,
     isFreeAgent: !s.club,
@@ -382,6 +384,58 @@ function summarizeClubStaff(staffList, club) {
   return Object.fromEntries([...groups].map(([category, roles]) => [category, [...roles.values()]]));
 }
 
+function planStaffContracts(staffList, meta = {}) {
+  const today = getContractEnd({ expires: meta.gameDate });
+  if (!meta.myClub || !today) return null;
+  const cutoff = addContractMonths(today, 12);
+  const expiring = [];
+  let unknown = 0;
+  for (const staff of staffList) {
+    if (staff.club !== meta.myClub) continue;
+    const role = resolveStaffRole(staff);
+    if (!['coaching', 'recruitment', 'medical'].includes(role.category)) continue;
+    const end = getContractEnd(staff);
+    if (!end) unknown++;
+    else if (end >= today && end <= cutoff) {
+      expiring.push({ id: staff.id, name: staff.name, roleId: role.roleId, role: role.nameTh, end, wage: staff.wage });
+    }
+  }
+  return { sixMonthCutoff: addContractMonths(today, 6), unknown, expiring: expiring.sort((a, b) => a.end.localeCompare(b.end)) };
+}
+
+const wageSamples = new WeakMap();
+
+function staffWageEstimate(staff, staffList) {
+  const band = person => {
+    const reputation = person.worldRep || person.curRep;
+    return reputation > 0 ? Math.floor(reputation / 2000) : null;
+  };
+  const tier = band(staff);
+  const { roleId, category } = resolveStaffRole(staff);
+  if (tier === null || !['coaching', 'recruitment', 'medical'].includes(category)) return null;
+  if (!wageSamples.has(staffList)) {
+    const groups = new Map();
+    for (const person of staffList) {
+      if (!person.club || !Number.isFinite(person.wage) || person.wage <= 0 || band(person) === null) continue;
+      const key = `${resolveStaffRole(person).roleId}:${band(person)}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(person);
+    }
+    for (const [key, people] of groups) {
+      people.sort((a, b) => a.wage - b.wage);
+      groups.set(key, { people, positions: new Map(people.map((person, index) => [person, index])) });
+    }
+    wageSamples.set(staffList, groups);
+  }
+  const group = wageSamples.get(staffList).get(`${roleId}:${tier}`);
+  if (!group) return null;
+  const skip = group.positions.get(staff) ?? Infinity;
+  const count = group.people.length - Number(skip !== Infinity);
+  if (count < 5) return null;
+  const wageAt = index => group.people[index + Number(index >= skip)].wage;
+  return { low: wageAt(Math.floor((count - 1) * .25)), high: wageAt(Math.ceil((count - 1) * .75)) };
+}
+
 function filterStaff(staffList, query = {}, skills = []) {
   let result = staffList.filter(s => {
     const { category } = resolveStaffRole(s);
@@ -392,8 +446,9 @@ function filterStaff(staffList, query = {}, skills = []) {
   // Search by name
   const q = foldSearchText(query.q);
   if (q) {
-    result = result.filter(s => s.name && foldSearchText(s.name).includes(q));
+    result = result.filter(s => foldSearchText(s.name).includes(q) || foldSearchText(s.fullName).includes(q));
   }
+  if (query.excludeMyClub === '1' && query.myClub) result = result.filter(s => s.club !== query.myClub);
 
   // Category filter (coaching, recruitment, medical)
   const cat = (query.category || '').trim().toLowerCase();
@@ -482,12 +537,34 @@ function filterStaff(staffList, query = {}, skills = []) {
   // Sorting
   const sortBy = query.sort || 'ca';
   const order = query.order === 'asc' ? 1 : -1;
+  const wageEstimates = sortBy === 'wageEstimate' ? new Map(result.map(person => [person, staffWageEstimate(person, staffList)])) : null;
+  const skillScores = sortBy === 'roleSkill' ? new Map(result.map(person => {
+    const role = resolveStaffRole(person);
+    const attrs = person.staffAttrs ?? {};
+    let keys;
+    if (role.roleId === 'hoyd' || query.role === 'hoyd') keys = ['Jeugd', 'Oordeel_potentie'];
+    else if (role.category === 'recruitment' || query.role === 'scout') keys = ['Oordeel_vermogen', 'Oordeel_potentie'];
+    else if (role.roleId === 'sports_scientist') keys = ['Sportwetenschap'];
+    else if (role.category === 'medical' || query.role === 'physio') keys = ['Fysiotherapie'];
+    const values = keys?.map(key => attrs[key]).filter(value => value > 0) ?? [];
+    const score = keys ? (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0)
+      : coachingRating(person).stars * 4;
+    return [person, score || null];
+  })) : null;
 
   result.sort((a, b) => {
     let va = a[sortBy];
     let vb = b[sortBy];
 
-    if (sortBy === 'role') {
+    if (wageEstimates) {
+      va = wageEstimates.get(a)?.low;
+      vb = wageEstimates.get(b)?.low;
+      return Number(va == null) - Number(vb == null) || order * ((va ?? 0) - (vb ?? 0));
+    } else if (skillScores) {
+      va = skillScores.get(a);
+      vb = skillScores.get(b);
+      return Number(va == null) - Number(vb == null) || order * ((va ?? 0) - (vb ?? 0));
+    } else if (sortBy === 'role') {
       va = resolveStaffRole(a).nameTh;
       vb = resolveStaffRole(b).nameTh;
     } else if (sortBy === 'rep') {
@@ -527,7 +604,9 @@ function filterStaff(staffList, query = {}, skills = []) {
   const limit = Math.min(200, Math.max(10, parseInt(query.limit, 10) || 50));
   const offset = (page - 1) * limit;
 
-  const paginated = result.slice(offset, offset + limit).map(normalizeStaff);
+  const paginated = result.slice(offset, offset + limit).map(person => ({
+    ...normalizeStaff(person), wageEstimate: wageEstimates ? wageEstimates.get(person) : staffWageEstimate(person, staffList)
+  }));
 
   return {
     total,
@@ -588,6 +667,7 @@ function getStaffDetail(staffList, id) {
 
   return {
     ...norm,
+    wageEstimate: staffWageEstimate(s, staffList),
     birthYear: Number.isInteger(s.birthYear) && s.birthYear > 0 ? s.birthYear : null,
     attrGroups,
     trainingStars: norm.roleCategory === 'coaching' ? calculateCoachingRating(s).trainingStars : {},
@@ -606,6 +686,7 @@ function getStaffDetail(staffList, id) {
 
 module.exports = {
   summarizeClubStaff,
+  planStaffContracts,
   STAFF_SKILL_GROUPS,
   TRAINING_LABELS,
   ROLES_DEF,

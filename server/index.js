@@ -33,14 +33,17 @@ const runningBuild = getLocalCommit().then(commit => ({
   commit: commit === 'local' ? null : commit.slice(0, 7)
 }));
 const { stageUpdate, stageSetup, removeStage, startUpdateWorker } = require('./zipInstaller');
-const { filterStaff, summarizeClubStaff, getStaffDetail, getReputationLabel, STAFF_SKILL_GROUPS, TRAINING_LABELS } = require('./staffEngine');
+const { filterStaff, summarizeClubStaff, planStaffContracts, getStaffDetail, getReputationLabel, STAFF_SKILL_GROUPS, TRAINING_LABELS } = require('./staffEngine');
 const { analyzeSquad } = require('./squadAnalysis');
 const { findReplacements } = require('./replacementEngine');
+const { projectAttributesAtPA } = require('./paProjection');
+const { estimateAskingPrice } = require('./askingPrice');
 const { foldSearchText } = require('./searchText');
 const { ATTRIBUTE_KEYS, decodeSnapshotAttributes } = require('./snapshotAttributes');
 const { shortlist, validRef } = require('./shortlistStore');
 const { savedSearches } = require('./savedSearchStore');
 const playerRoles = require('../public/player-roles');
+const { formationPresets } = require('./formationPresetStore');
 const { validateFeedback, sendFeedback } = require('./feedback');
 let feedbackBusy = false;
 let feedbackLastSent = 0;
@@ -300,11 +303,13 @@ const server = http.createServer(async (req, res) => {
     } finally { feedbackBusy = false; }
   }
 
-  if (['/api/shortlist', '/api/saved-searches', '/api/history-saves'].includes(pathname) && ['GET', 'POST'].includes(req.method)) {
+  if (['/api/shortlist', '/api/saved-searches', '/api/history-saves', '/api/formation-presets'].includes(pathname) &&
+      ['GET', 'POST'].includes(req.method)) {
     const isShortlist = pathname === '/api/shortlist';
     const isHistory = pathname === '/api/history-saves';
-    const feature = isHistory ? 'ประวัติเซฟ' : isShortlist ? 'Shortlist' : 'ฟิลเตอร์';
-    const header = isHistory ? 'x-fm27-history-saves' : isShortlist ? 'x-fm27-shortlist' : 'x-fm27-saved-searches';
+    const isFormation = pathname === '/api/formation-presets';
+    const feature = isHistory ? 'ประวัติเซฟ' : isShortlist ? 'Shortlist' : isFormation ? 'แผนการเล่น' : 'ฟิลเตอร์';
+    const header = 'x-fm27-' + pathname.slice('/api/'.length);
     const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
     if (!loopback || !['localhost', '127.0.0.1', '[::1]'].includes(parsedUrl.hostname) ||
         (req.headers.origin && req.headers.origin !== parsedUrl.origin) ||
@@ -319,7 +324,7 @@ const server = http.createServer(async (req, res) => {
         let bytes = 0;
         for await (const chunk of req) {
           bytes += chunk.length;
-          if (bytes > (isHistory ? 1024 : isShortlist ? 65536 : 262144)) {
+          if (bytes > (isHistory ? 1024 : isFormation ? 4096 : isShortlist ? 65536 : 262144)) {
             sendJson(res, 413, { error: `รายการ ${feature} มีขนาดใหญ่เกินไป` });
             return;
           }
@@ -360,9 +365,14 @@ const server = http.createServer(async (req, res) => {
         profileHistory = null;
         return sendJson(res, 200, { ok: true });
       }
+      if (isFormation) return sendJson(res, 200, formationPresets(change));
       return sendJson(res, 200, isShortlist ? shortlist(query.ref, change) : savedSearches(change, query.scope === 'staff'));
     } catch (error) {
       const invalid = error instanceof TypeError || error instanceof SyntaxError;
+      if (isFormation && error instanceof RangeError) {
+        return sendJson(res, 409, { error: 'บันทึกได้สูงสุด 3 แผน ลบแผนเดิมก่อนเพิ่มแผนใหม่' });
+      }
+      if (isFormation && invalid) return sendJson(res, 400, { error: 'ชื่อแผน ตำแหน่ง หรือบทบาทไม่ถูกต้อง' });
       return sendJson(res, invalid ? 400 : 500, { error: `อ่านหรือบันทึก ${feature} ไม่สำเร็จ` });
     }
   }
@@ -639,6 +649,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, {
       ...analyzeSquad(dump, previousRound),
       staffGroups: summarizeClubStaff(dump?.staff ?? [], dump?.meta?.myClub),
+      staffContracts: planStaffContracts(dump?.staff ?? [], dump?.meta),
       scanId: dump?.meta?.scanId
     });
   }
@@ -785,10 +796,10 @@ const server = http.createServer(async (req, res) => {
       }) : [];
     }
 
-    // Filter by name
+    // Search both the display name and the full name copied from the profile.
     const q = foldSearchText(query.q);
     if (q) {
-      result = result.filter(p => p.name && foldSearchText(p.name).includes(q));
+      result = result.filter(p => foldSearchText(p.name).includes(q) || foldSearchText(p.fullName).includes(q));
     }
 
     // Filter by Age
@@ -869,8 +880,16 @@ const server = http.createServer(async (req, res) => {
     const sortBy = query.sort === 'roleScore' && !rolePositions.length ? 'ca'
       : query.sort || (rolePositions.length ? 'roleScore' : 'growthPercent');
     const order = query.order === 'asc' ? 1 : -1;
+    const askingPrices = sortBy === 'askingPriceEstimate'
+      ? new Map(result.map(player => [player, estimateAskingPrice(player, dump.meta)]))
+      : null;
 
     result.sort((a, b) => {
+      if (askingPrices) {
+        const priceA = askingPrices.get(a);
+        const priceB = askingPrices.get(b);
+        return Number(!priceA) - Number(!priceB) || order * ((priceA?.low ?? 0) - (priceB?.low ?? 0)) || a.id - b.id;
+      }
       if (sortBy === 'transferInterest') {
         const rankA = TRANSFER_INTEREST_RANK[a.transferInterest] ?? 0;
         const rankB = TRANSFER_INTEREST_RANK[b.transferInterest] ?? 0;
@@ -913,6 +932,7 @@ const server = http.createServer(async (req, res) => {
       trendScore: p.trendScore,
       transferInterest: p.transferInterest,
       value: p.value,
+      askingPriceEstimate: askingPrices ? askingPrices.get(p) : estimateAskingPrice(p, dump.meta),
       wage: p.wage
     }));
 
@@ -959,6 +979,20 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  const projectionMatch = req.method === 'GET' && /^\/api\/player\/([^/]+)\/pa-projection$/.exec(pathname);
+  if (projectionMatch) {
+    const id = Number(projectionMatch[1]);
+    if (!/^[1-9]\d*$/.test(projectionMatch[1]) || !Number.isSafeInteger(id)) {
+      return sendJson(res, 400, { error: 'รหัสนักเตะไม่ถูกต้อง' });
+    }
+    const dump = getOrLoadDump();
+    const player = dump?.players?.find(item => item.id === id);
+    if (!player) return sendJson(res, 404, { error: 'ไม่พบข้อมูลนักเตะ' });
+
+    const result = projectAttributesAtPA(player);
+    return sendJson(res, 200, { ...result, playerId: id, refCode: cachedRefCode, scanId: dump.meta?.scanId });
+  }
+
   // Player Detail Endpoint
   if (pathname.startsWith('/api/player/')) {
     const id = parseInt(pathname.split('/')[3], 10);
@@ -985,6 +1019,7 @@ const server = http.createServer(async (req, res) => {
         ? (player.worldRep < 1000 ? 'ไม่เป็นที่รู้จัก' : getReputationLabel(player.worldRep).label.split(' (')[0])
         : null,
       contractEnd: getContractEnd(player),
+      askingPriceEstimate: estimateAskingPrice(player, dump.meta),
       transferStatuses: getTransferStatuses(player),
       refCode: cachedRefCode,
       scanId: dump.meta?.scanId,

@@ -1,4 +1,5 @@
 const { getContractEnd, addContractMonths } = require('./contractDates');
+const playerRoles = require('../public/player-roles');
 const ROLES = [
   ['GK', 'ผู้รักษาประตู', ['GK'], 2],
   ['DR', 'แบ็กขวา', ['DR', 'WBR'], 2],
@@ -81,7 +82,14 @@ function analyzeSquad(dump, previousRound) {
       depth: hasSquadTypes && slot ? { count: slot.count, target: slot.target, benchmark } : null
     };
   }).sort((a, b) => (b.ca || 0) - (a.ca || 0) || (b.pa || 0) - (a.pa || 0));
-  return { status: 'ok', club, squadSize: squad.length, hasSquadTypes, slots, prospects, contractPlans,
+  const formationPlayers = squad.map(({ id, name, ca, pos, posNat, posArr, attrs }) => {
+    const positions = [...(Array.isArray(posNat) ? posNat : []), ...(Array.isArray(posArr) ? posArr : []),
+      ...(typeof pos === 'string' ? pos.split(',').map(value => value.trim().toUpperCase()) : [])];
+    const keys = new Set(positions.flatMap(position => playerRoles.options(position)).flatMap(role => playerRoles.keys(role)));
+    return { id, name, ca, pos, posNat, posArr,
+      attrs: Object.fromEntries([...keys].filter(key => attrs && Object.hasOwn(attrs, key)).map(key => [key, attrs[key]])) };
+  });
+  return { status: 'ok', club, squadSize: squad.length, hasSquadTypes, slots, prospects, contractPlans, formationPlayers,
     loanedPlayers, loanComparisonDate: previousRound?.gameDate ?? null };
 }
 

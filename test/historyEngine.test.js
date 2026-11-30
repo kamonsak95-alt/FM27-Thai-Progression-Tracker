@@ -53,6 +53,33 @@ test('profile history includes only earlier rounds from the same career', t => {
   assert.deepStrictEqual(getPriorCareerSnapshots('2026-08-03'), []);
 });
 
+test('legacy save rounds stay readable until a scan links them to a career by its exact code', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm27-legacy-career-'));
+  const file = path.join(dir, 'history.json');
+  const previousFile = process.env.FM27_HISTORY_FILE;
+  process.env.FM27_HISTORY_FILE = file;
+  t.after(() => {
+    if (previousFile === undefined) delete process.env.FM27_HISTORY_FILE;
+    else process.env.FM27_HISTORY_FILE = previousFile;
+    fs.rmSync(file, { force: true });
+    fs.rmdirSync(dir);
+  });
+  const { loadHistoryStore, computeSaveRefCode, getPriorCareerSnapshots, listHistorySaves } = require('../server/historyEngine');
+  const refCode = '#FT-ABC123';
+  const sameNameOtherSave = '#FT-ABC124';
+  const meta = { manager: 'Fixture Manager', myClub: 'Fixture Town' };
+  const oldRound = { gameDate: '2026-08-01', saveKey: refCode, manager: meta.manager, club: meta.myClub, players: { 1: { ca: 120 } } };
+  fs.writeFileSync(file, JSON.stringify({ snapshots: [oldRound, { ...oldRound, saveKey: sameNameOtherSave }] }));
+  assert.equal(listHistorySaves().length, 2);
+  assert.equal(loadHistoryStore().careers.length, 0);
+
+  assert.equal(computeSaveRefCode(meta, [{ id: 0xABC123, name: meta.manager, job: 'Manager' }]), refCode);
+  const store = loadHistoryStore();
+  assert.equal(store.snapshots[0].careerId, store.careers[0].id);
+  assert.equal(store.snapshots[1].careerId, undefined);
+  assert.equal(getPriorCareerSnapshots('2026-08-05', meta.manager, meta.myClub, refCode)[0].players[1].ca, 120);
+});
+
 test('unemployed careers use scanner IDs, keep separate history, and retain their code after joining a club', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm27-unemployed-'));
   const file = path.join(dir, 'history.json');
@@ -230,16 +257,16 @@ test('multi-save career isolation: different saves do not overwrite or contamina
   process.env.FM27_HISTORY_FILE = tempFile;
 
   try {
-    // Save 1: Manchester United (Manager: "MY Mind")
-    saveSnapshot('2026-11-07', [{ id: 10, name: 'Mainoo', ca: 150, pa: 175 }], 'MY Mind', 'Manchester United');
-    saveSnapshot('2026-11-28', [{ id: 10, name: 'Mainoo', ca: 154, pa: 175 }], 'MY Mind', 'Manchester United');
+    // Save 1: Manchester United (Manager: "Fixture Manager A")
+    saveSnapshot('2026-11-07', [{ id: 10, name: 'Mainoo', ca: 150, pa: 175 }], 'Fixture Manager A', 'Manchester United');
+    saveSnapshot('2026-11-28', [{ id: 10, name: 'Mainoo', ca: 154, pa: 175 }], 'Fixture Manager A', 'Manchester United');
 
     // Save 2: Arsenal (Manager: "Mikel", started fresh on 2026-07-01, and reached 2026-11-07 too!)
     saveSnapshot('2026-07-01', [{ id: 20, name: 'Saka', ca: 165, pa: 180 }], 'Mikel', 'Arsenal');
     saveSnapshot('2026-11-07', [{ id: 20, name: 'Saka', ca: 167, pa: 180 }], 'Mikel', 'Arsenal');
 
     // Check listSnapshots per save
-    const manUtdSnaps = listSnapshots('MY Mind', 'Manchester United');
+    const manUtdSnaps = listSnapshots('Fixture Manager A', 'Manchester United');
     assert.strictEqual(manUtdSnaps.length, 2, 'Man Utd should only see its own 2 snapshots');
     assert.strictEqual(manUtdSnaps[0].gameDate, '2026-11-07');
     assert.strictEqual(manUtdSnaps[1].gameDate, '2026-11-28');
@@ -256,7 +283,7 @@ test('multi-save career isolation: different saves do not overwrite or contamina
       [{ id: 10, name: 'Mainoo', ca: 154, pa: 175 }],
       store.snapshots,
       '2026-11-28',
-      'MY Mind',
+      'Fixture Manager A',
       'Manchester United'
     );
 
@@ -288,15 +315,15 @@ test('computeSaveRefCode produces unique human-readable RefCodes from club and m
   try {
     const { computeSaveRefCode } = require('../server/historyEngine');
 
-    const meta1 = { myClub: 'Manchester United', manager: 'MY Mind' };
-    const staff1 = [{ name: 'MY Mind', job: 'Manager', id: 2002084900 }];
+    const meta1 = { myClub: 'Manchester United', manager: 'Fixture Manager A' };
+    const staff1 = [{ name: 'Fixture Manager A', job: 'Manager', id: 15835137 }];
     const refCode1 = computeSaveRefCode(meta1, staff1);
 
-    assert.strictEqual(refCode1, '#MU-55649B');
+    assert.strictEqual(refCode1, '#MU-F1A001');
 
     // Save 2: same manager name and same club, but different manager ID from fresh save
-    const meta2 = { myClub: 'Manchester United', manager: 'MY Mind' };
-    const staff2 = [{ name: 'MY Mind', job: 'Manager', id: 2002099999 }];
+    const meta2 = { myClub: 'Manchester United', manager: 'Fixture Manager A' };
+    const staff2 = [{ name: 'Fixture Manager A', job: 'Manager', id: 2002099999 }];
     const refCode2 = computeSaveRefCode(meta2, staff2);
 
     assert.strictEqual(refCode2, '#MU-559F96');
@@ -346,16 +373,16 @@ test('P1 Regression: career history continues when manager moves clubs', () => {
   try {
     const { saveSnapshot, listSnapshots, calculateFirstSeenDeltas } = require('../server/historyEngine');
 
-    const staff = [{ name: 'MY Mind', job: 'Manager', id: 2002084900 }];
+    const staff = [{ name: 'Fixture Manager A', job: 'Manager', id: 15835137 }];
 
     // Snapshot 1: At Manchester United
-    saveSnapshot('2026-11-01', [{ id: 10, name: 'Mainoo', ca: 150, pa: 175 }], 'MY Mind', 'Manchester United', '', staff);
+    saveSnapshot('2026-11-01', [{ id: 10, name: 'Mainoo', ca: 150, pa: 175 }], 'Fixture Manager A', 'Manchester United', '', staff);
 
     // Manager moves to Real Madrid!
-    saveSnapshot('2026-12-01', [{ id: 10, name: 'Mainoo', ca: 155, pa: 175 }], 'MY Mind', 'Real Madrid', '', staff);
+    saveSnapshot('2026-12-01', [{ id: 10, name: 'Mainoo', ca: 155, pa: 175 }], 'Fixture Manager A', 'Real Madrid', '', staff);
 
     // List snapshots for active career at Real Madrid
-    const careerSnaps = listSnapshots('MY Mind', 'Real Madrid');
+    const careerSnaps = listSnapshots('Fixture Manager A', 'Real Madrid');
     assert.strictEqual(careerSnaps.length, 2, 'Should keep both snapshots across club move');
     assert.strictEqual(careerSnaps[0].gameDate, '2026-11-01');
     assert.strictEqual(careerSnaps[1].gameDate, '2026-12-01');
@@ -367,7 +394,7 @@ test('P1 Regression: career history continues when manager moves clubs', () => {
       [{ id: 10, name: 'Mainoo', ca: 155, pa: 175 }],
       store.snapshots,
       '2026-12-01',
-      'MY Mind',
+      'Fixture Manager A',
       'Real Madrid'
     );
     assert.strictEqual(deltas[0].firstSeenDate, '2026-11-01');
@@ -433,8 +460,8 @@ test('P2 Regression: renameSnapshotDate merges into existing date and eliminates
   try {
     const { saveSnapshot, getSnapshot, listSnapshots, renameSnapshotDate } = require('../server/historyEngine');
 
-    // Scenario: Career #MU-556432 ALREADY has a snapshot on 2026-07-13
-    saveSnapshot('2026-07-13', [{ id: 1, name: 'Omari Zion', ca: 55, pa: 160 }], 'MY Mind', 'Manchester United', '#MU-556432');
+    // Scenario: Career #MU-F1A002 ALREADY has a snapshot on 2026-07-13
+    saveSnapshot('2026-07-13', [{ id: 1, name: 'Omari Zion', ca: 55, pa: 160 }], 'Fixture Manager A', 'Manchester United', '#MU-F1A002');
 
     // A bad snapshot was also saved on 2027-01-29 with updated CA 57
     const store = require('../server/historyEngine').loadHistoryStore();
@@ -442,23 +469,23 @@ test('P2 Regression: renameSnapshotDate merges into existing date and eliminates
       id: 'snap_20270129_test',
       gameDate: '2027-01-29',
       timestamp: new Date().toISOString(),
-      manager: 'MY Mind',
+      manager: 'Fixture Manager A',
       club: 'Manchester United',
-      saveKey: '#MU-556432',
-      careerId: 'career_556432',
+      saveKey: '#MU-F1A002',
+      careerId: 'career_f1a002',
       totalPlayers: 1,
       players: { '1': { ca: 57, pa: 160, age: 16, club: 'Manchester United', pos: 'ST' } }
     });
     require('../server/historyEngine').saveHistoryStore(store);
 
     // User renames 2027-01-29 to 2026-07-13
-    const merged = renameSnapshotDate('2027-01-29', '2026-07-13', 'MY Mind', 'Manchester United', '#MU-556432');
+    const merged = renameSnapshotDate('2027-01-29', '2026-07-13', 'Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.ok(merged);
     assert.strictEqual(merged.gameDate, '2026-07-13');
     assert.strictEqual(merged.players['1'].ca, 57, 'Merged snapshot must have updated data');
 
     // CRUCIAL: Must have exactly ONE snapshot for this career, not two!
-    const snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-556432');
+    const snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(snaps.length, 1, 'Must eliminate duplicate snapshot on same date');
     assert.strictEqual(snaps[0].gameDate, '2026-07-13');
   } finally {
@@ -476,24 +503,24 @@ test('P1 Regression: ambiguous careers without Manager ID are paused and never f
   try {
     const { saveSnapshot, resolveCareer, listSnapshots, loadHistoryStore } = require('../server/historyEngine');
 
-    // Register Career 1: MY Mind at Man Utd (Manager ID: 2002084900)
-    const staff1 = [{ name: 'MY Mind', job: 'Manager', id: 2002084900 }];
-    saveSnapshot('2026-11-01', [{ id: 10, name: 'Mainoo', ca: 150 }], 'MY Mind', 'Manchester United', '', staff1);
+    // Register Career 1: Fixture Manager A at Man Utd (Manager ID: 15835137)
+    const staff1 = [{ name: 'Fixture Manager A', job: 'Manager', id: 15835137 }];
+    saveSnapshot('2026-11-01', [{ id: 10, name: 'Mainoo', ca: 150 }], 'Fixture Manager A', 'Manchester United', '', staff1);
 
-    // Register Career 2: MY Mind at Man Utd (Manager ID: 2002084795)
-    const staff2 = [{ name: 'MY Mind', job: 'Manager', id: 2002084795 }];
-    saveSnapshot('2026-07-13', [{ id: 10, name: 'Mainoo', ca: 145 }], 'MY Mind', 'Manchester United', '', staff2);
+    // Register Career 2: Fixture Manager A at Man Utd (Manager ID: 15835138)
+    const staff2 = [{ name: 'Fixture Manager A', job: 'Manager', id: 15835138 }];
+    saveSnapshot('2026-07-13', [{ id: 10, name: 'Mainoo', ca: 145 }], 'Fixture Manager A', 'Manchester United', '', staff2);
 
     const store = loadHistoryStore();
     assert.strictEqual(store.careers.length, 2, 'Must have 2 distinct careers');
 
     // Now test ambiguous query without Manager ID and without RefCode
-    const resolvedWithoutId = resolveCareer(store, { manager: 'MY Mind', myClub: 'Manchester United' }, []);
+    const resolvedWithoutId = resolveCareer(store, { manager: 'Fixture Manager A', myClub: 'Manchester United' }, []);
     assert.strictEqual(resolvedWithoutId, null, 'Must NOT pick career 1 when multiple identical manager+club exist without ID');
 
     // Career 1 and Career 2 must remain completely isolated
-    const career1Snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-55649B');
-    const career2Snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-556432');
+    const career1Snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A001');
+    const career2Snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(career1Snaps.length, 1);
     assert.strictEqual(career1Snaps[0].gameDate, '2026-11-01');
     assert.strictEqual(career2Snaps.length, 1);
@@ -522,8 +549,8 @@ test('P1 Regression Case 1: rescan on same day — Tracker auto-uses last confir
     } = require('../server/historyEngine');
 
     const store = loadHistoryStore();
-    const staff = [{ name: 'MY Mind', job: 'Manager', id: 2002084795 }];
-    const career = resolveCareer(store, { manager: 'MY Mind', myClub: 'Manchester United' }, staff, '#MU-556432');
+    const staff = [{ name: 'Fixture Manager A', job: 'Manager', id: 15835138 }];
+    const career = resolveCareer(store, { manager: 'Fixture Manager A', myClub: 'Manchester United' }, staff, '#MU-F1A002');
     const players = [
       { id: 2000508789, name: 'Omari Zion', ca: 55, pa: 160 },
       { id: 92091170, name: 'Matthias Köbbing', ca: 85, pa: 100 }
@@ -534,7 +561,7 @@ test('P1 Regression Case 1: rescan on same day — Tracker auto-uses last confir
       gameDate: '2027-01-29',
       gameYear: 2027,
       gameDateSource: 'memory',
-      manager: 'MY Mind',
+      manager: 'Fixture Manager A',
       myClub: 'Manchester United'
     };
     resolveEffectiveGameDate(scan1Meta, career, store);
@@ -544,8 +571,8 @@ test('P1 Regression Case 1: rescan on same day — Tracker auto-uses last confir
     assert.strictEqual(scan1Meta.gameDateConfirmed, true, 'Must be auto-confirmed');
 
     // User manually overrides to 13 July 2026 (optional click-to-edit)
-    confirmScanRoundDate(store, scan1Meta, '2026-07-13', players, staff, '#MU-556432');
-    let snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-556432');
+    confirmScanRoundDate(store, scan1Meta, '2026-07-13', players, staff, '#MU-F1A002');
+    let snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(snaps.length, 1);
     assert.strictEqual(snaps[0].gameDate, '2026-07-13');
 
@@ -554,7 +581,7 @@ test('P1 Regression Case 1: rescan on same day — Tracker auto-uses last confir
       gameDate: '2027-01-29',
       gameYear: 2027,
       gameDateSource: 'memory',
-      manager: 'MY Mind',
+      manager: 'Fixture Manager A',
       myClub: 'Manchester United'
     };
     const updatedStore = loadHistoryStore();
@@ -566,13 +593,13 @@ test('P1 Regression Case 1: rescan on same day — Tracker auto-uses last confir
     assert.strictEqual(scan2Meta.gameDate, '2026-07-13', 'Must auto-use last confirmed date');
 
     // Auto-save with the estimated date — same day same CA → no duplicate
-    saveSnapshot('2026-07-13', players, 'MY Mind', 'Manchester United', '#MU-556432', staff);
-    snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-556432');
+    saveSnapshot('2026-07-13', players, 'Fixture Manager A', 'Manchester United', '#MU-F1A002', staff);
+    snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(snaps.length, 1, 'Must still have exactly 1 snapshot at 2026-07-13 after rescan');
     assert.strictEqual(snaps[0].gameDate, '2026-07-13');
 
     // Deltas: isFirstScan must remain true
-    const deltas = calculateFirstSeenDeltas(players, snaps, '2026-07-13', 'MY Mind', 'Manchester United', '#MU-556432');
+    const deltas = calculateFirstSeenDeltas(players, snaps, '2026-07-13', 'Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(deltas[0].isFirstScan, true, 'Must display "รอบแรก"');
     assert.strictEqual(deltas[0].deltaCA, 0);
   } finally {
@@ -598,18 +625,18 @@ test('P1 Regression Case 2: game advances to new day — Tracker auto-uses last 
     } = require('../server/historyEngine');
 
     const store = loadHistoryStore();
-    const staff = [{ name: 'MY Mind', job: 'Manager', id: 2002084795 }];
-    const career = resolveCareer(store, { manager: 'MY Mind', myClub: 'Manchester United' }, staff, '#MU-556432');
+    const staff = [{ name: 'Fixture Manager A', job: 'Manager', id: 15835138 }];
+    const career = resolveCareer(store, { manager: 'Fixture Manager A', myClub: 'Manchester United' }, staff, '#MU-F1A002');
     const playersDay1 = [
       { id: 2000508789, name: 'Omari Zion', ca: 55, pa: 160 }
     ];
 
     // Day 1 (13 July 2026): scanner returns phantom 2027-01-29, user manually overrides to 13 July
-    const scan1 = { gameDate: '2027-01-29', gameYear: 2027, manager: 'MY Mind', myClub: 'Manchester United' };
+    const scan1 = { gameDate: '2027-01-29', gameYear: 2027, manager: 'Fixture Manager A', myClub: 'Manchester United' };
     resolveEffectiveGameDate(scan1, career, store);
-    confirmScanRoundDate(store, scan1, '2026-07-13', playersDay1, staff, '#MU-556432');
+    confirmScanRoundDate(store, scan1, '2026-07-13', playersDay1, staff, '#MU-F1A002');
 
-    let snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-556432');
+    let snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(snaps.length, 1);
     assert.strictEqual(snaps[0].gameDate, '2026-07-13');
 
@@ -618,7 +645,7 @@ test('P1 Regression Case 2: game advances to new day — Tracker auto-uses last 
     const playersDay2 = [
       { id: 2000508789, name: 'Omari Zion', ca: 56, pa: 160 } // CA improved by 1!
     ];
-    const scan2 = { gameDate: '2027-01-29', gameYear: 2027, gameDateSource: 'memory', manager: 'MY Mind', myClub: 'Manchester United' };
+    const scan2 = { gameDate: '2027-01-29', gameYear: 2027, gameDateSource: 'memory', manager: 'Fixture Manager A', myClub: 'Manchester United' };
     const updatedStore = loadHistoryStore();
     const updatedCareer = updatedStore.careers.find(c => c.id === career.id);
     resolveEffectiveGameDate(scan2, updatedCareer, updatedStore);
@@ -628,19 +655,19 @@ test('P1 Regression Case 2: game advances to new day — Tracker auto-uses last 
     assert.strictEqual(scan2.gameDate, '2026-07-13', 'Auto falls back to last confirmed date');
 
     // User notices and manually overrides to 16 July via click-to-edit
-    confirmScanRoundDate(updatedStore, scan2, '2026-07-16', playersDay2, staff, '#MU-556432');
+    confirmScanRoundDate(updatedStore, scan2, '2026-07-16', playersDay2, staff, '#MU-F1A002');
     assert.strictEqual(scan2.gameDate, '2026-07-16');
     assert.strictEqual(scan2.gameDateConfirmed, true);
     assert.strictEqual(scan2.requiresDateConfirmation, false);
 
-    snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-556432');
+    snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(snaps.length, 2, 'After override: must have 2 snapshots');
     assert.strictEqual(snaps[0].gameDate, '2026-07-13', '13 July snapshot must be preserved');
     assert.strictEqual(snaps[1].gameDate, '2026-07-16', '16 July snapshot must be added');
 
     // First Seen and progression: Omari Zion compared to 13 July baseline (+1 CA)
     const fullStore = loadHistoryStore();
-    const deltas = calculateFirstSeenDeltas(playersDay2, fullStore.snapshots, '2026-07-16', 'MY Mind', 'Manchester United', '#MU-556432');
+    const deltas = calculateFirstSeenDeltas(playersDay2, fullStore.snapshots, '2026-07-16', 'Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.strictEqual(deltas[0].isFirstScan, false);
     assert.strictEqual(deltas[0].deltaCA, 1, 'Must show +1 CA growth compared to 13 July baseline');
     assert.strictEqual(deltas[0].firstSeenDate, '2026-07-13');
@@ -667,24 +694,24 @@ test('P1 Regression Case 3: same career genuinely reaches 29 Jan 2027 — auto-s
     } = require('../server/historyEngine');
 
     const store = loadHistoryStore();
-    const staff = [{ name: 'MY Mind', job: 'Manager', id: 2002084795 }];
-    const career = resolveCareer(store, { manager: 'MY Mind', myClub: 'Manchester United' }, staff, '#MU-556432');
+    const staff = [{ name: 'Fixture Manager A', job: 'Manager', id: 15835138 }];
+    const career = resolveCareer(store, { manager: 'Fixture Manager A', myClub: 'Manchester United' }, staff, '#MU-F1A002');
 
     // Initial snapshot at 13 July 2026 (manual override after phantom date)
-    const scan1 = { gameDate: '2027-01-29', gameYear: 2027, manager: 'MY Mind', myClub: 'Manchester United' };
+    const scan1 = { gameDate: '2027-01-29', gameYear: 2027, manager: 'Fixture Manager A', myClub: 'Manchester United' };
     resolveEffectiveGameDate(scan1, career, store);
-    confirmScanRoundDate(store, scan1, '2026-07-13', [{ id: 1, name: 'Player A', ca: 100 }], staff, '#MU-556432');
+    confirmScanRoundDate(store, scan1, '2026-07-13', [{ id: 1, name: 'Player A', ca: 100 }], staff, '#MU-F1A002');
 
     // Months pass: career gets a regular scan at a known reliable date (2026-11-01)
     // This must go through resolveEffectiveGameDate to update confirmedGameDate
-    const scanNov = { gameDate: '2026-11-01', gameDateSource: 'memory', manager: 'MY Mind', myClub: 'Manchester United' };
+    const scanNov = { gameDate: '2026-11-01', gameDateSource: 'memory', manager: 'Fixture Manager A', myClub: 'Manchester United' };
     const storeAfterJuly = loadHistoryStore();
     const careerAfterJuly = storeAfterJuly.careers.find(c => c.id === career.id);
     resolveEffectiveGameDate(scanNov, careerAfterJuly, storeAfterJuly);
     // scanNov.gameDate should be '2026-11-01' (reliable) and confirmedGameDate updated
     assert.strictEqual(scanNov.gameDate, '2026-11-01');
     assert.strictEqual(scanNov.gameDateEstimated, false);
-    saveSnapshot('2026-11-01', [{ id: 1, name: 'Player A', ca: 105 }], 'MY Mind', 'Manchester United', '#MU-556432', staff);
+    saveSnapshot('2026-11-01', [{ id: 1, name: 'Player A', ca: 105 }], 'Fixture Manager A', 'Manchester United', '#MU-F1A002', staff);
 
     // Now game genuinely reaches 2027-01-29. Scanner still emits '2027-01-29'.
     // career.confirmedGameDate is '2026-11-01' (last good date). Tracker auto-falls back to it.
@@ -692,7 +719,7 @@ test('P1 Regression Case 3: same career genuinely reaches 29 Jan 2027 — auto-s
       gameDate: '2027-01-29',
       gameYear: 2027,
       gameDateSource: 'memory',
-      manager: 'MY Mind',
+      manager: 'Fixture Manager A',
       myClub: 'Manchester United'
     };
     const updatedStore = loadHistoryStore();
@@ -704,10 +731,10 @@ test('P1 Regression Case 3: same career genuinely reaches 29 Jan 2027 — auto-s
     assert.strictEqual(scanJan2027.gameDate, '2026-11-01', 'Auto falls back to last confirmed date');
 
     // User notices it is now genuinely 2027-01-29, manually corrects via click-to-edit
-    confirmScanRoundDate(updatedStore, scanJan2027, '2027-01-29', [{ id: 1, name: 'Player A', ca: 110 }], staff, '#MU-556432');
+    confirmScanRoundDate(updatedStore, scanJan2027, '2027-01-29', [{ id: 1, name: 'Player A', ca: 110 }], staff, '#MU-F1A002');
     assert.strictEqual(scanJan2027.gameDate, '2027-01-29');
 
-    const snaps = listSnapshots('MY Mind', 'Manchester United', '#MU-556432');
+    const snaps = listSnapshots('Fixture Manager A', 'Manchester United', '#MU-F1A002');
     assert.ok(snaps.length >= 2, 'Must have at least 2 snapshots');
     assert.ok(snaps.some(s => s.gameDate === '2026-07-13'), 'Original 13 July snapshot must be preserved');
     assert.ok(snaps.some(s => s.gameDate === '2027-01-29'), 'Snapshot for 2027-01-29 must be recorded');

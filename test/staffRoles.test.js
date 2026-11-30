@@ -1,7 +1,46 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeStaff, filterStaff, getStaffDetail } = require('../server/staffEngine');
+const { normalizeStaff, filterStaff, getStaffDetail, planStaffContracts } = require('../server/staffEngine');
 const strong = { Fysiotherapie: 20, Sportwetenschap: 20, Standaardsituaties: 20, Aanvallen: 20, Tactisch: 20, Technisch: 20, Vastberadenheid: 20, Motiveren: 20 };
+
+test('staff contract plans keep current duties, include both horizons and count unknown dates', () => {
+  const staff = [
+    { id: 1, job: 'Trainer', club: 'Our club', expires: '2028-02-29' },
+    { id: 2, job: 'Trainer', club: 'Our club', expires: '2028-07-01' },
+    { id: 3, job: 'Trainer', club: 'Our club', expires: '2028-09-01' },
+    { id: 4, job: 'Trainer', club: 'Our club', expires: '2027-08-30' },
+    { id: 5, job: 'Trainer', club: 'Our club' },
+    { id: 6, job: 'Trainer', club: 'Other club', expires: '2027-12-31' },
+  ];
+  const plan = planStaffContracts(staff, { gameDate: '2027-08-31', myClub: 'Our club' });
+  assert.equal(plan.sixMonthCutoff, '2028-02-29');
+  assert.equal(plan.unknown, 1);
+  assert.deepEqual(plan.expiring.map(person => [person.id, person.roleId]), [[1, 'coach'], [2, 'coach']]);
+});
+
+test('staff search and detail share the full name and support external candidates sorted by role skill', () => {
+  const scouts = [
+    { id: 1, name: 'João', fullName: 'João Pedro Dias', job: 'Scout', club: 'A', staffAttrs: { Oordeel_vermogen: 15, Oordeel_potentie: 14 } },
+    { id: 2, name: 'Jane', job: 'Scout', club: 'A', staffAttrs: { Oordeel_vermogen: 17, Oordeel_potentie: 17 } },
+    { id: 3, name: 'Our scout', job: 'Scout', club: 'Us', staffAttrs: { Oordeel_vermogen: 20, Oordeel_potentie: 20 } },
+  ];
+  assert.equal(getStaffDetail(scouts, 1).fullName, 'João Pedro Dias');
+  assert.deepEqual(filterStaff(scouts, { q: 'joao pedro dias' }).staff.map(s => s.name), ['João']);
+  assert.deepEqual(filterStaff(scouts, { sort: 'roleSkill', myClub: 'Us', excludeMyClub: '1' }).staff.map(s => s.id), [2, 1]);
+});
+
+test('staff wage estimate groups comparable paid staff and leaves thin samples unknown', () => {
+  const staff = [100, 200, 300, 400, 500, 10_000].map((wage, i) => ({
+    id: i + 1, name: 'Coach ' + i, club: 'Seller', job: 'Trainer', wage, worldRep: 4700,
+  }));
+  const unknown = { id: 8, name: 'Other tier', job: 'Trainer', worldRep: 8000, club: 'Buyer' };
+  const roster = [...staff, unknown];
+  assert.deepEqual(getStaffDetail(roster, 6).wageEstimate, { low: 200, high: 400 });
+  assert.equal(getStaffDetail(roster, 8).wageEstimate, null);
+  const result = filterStaff(roster, { sort: 'wageEstimate' }).staff;
+  assert.equal(result.at(-1).id, 8);
+  assert.ok(result[0].wageEstimate.low >= result[1].wageEstimate.low);
+});
 
 test('employed job 22 is a set-piece coach regardless of scanner title or preferred role', () => {
   // Both IDs and current club roles were checked in the game, including Neil's analyst preferences.
