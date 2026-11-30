@@ -459,11 +459,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/scan' && req.method === 'POST') {
-    runScan().then(result => {
+    runScan().then(({ dump, ...result }) => {
       let refCode = null;
       let historySaveFailed = false;
       if (result.ok) {
-        cachedDump = getLatestDump();
+        cachedDump = dump;
         cachedRefCode = null;
         cachedPlayersWithDeltas = null;
         if (cachedDump) {

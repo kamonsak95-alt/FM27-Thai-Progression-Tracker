@@ -105,6 +105,15 @@ const PROFILE_ATTRIBUTE_LABELS = {
   JumpingReach: 'Jumping Reach', NaturalFitness: 'Natural Fitness'
 };
 
+function attributeValueClass(value) {
+  if (typeof value !== 'number') return 'attr-val-low';
+  if (value === 20) return 'attr-val-perfect';
+  if (value >= 15) return 'attr-val-top';
+  if (value >= 10) return 'attr-val-good';
+  if (value >= 7) return 'attr-val-avg';
+  return 'attr-val-low';
+}
+
 function getProfileAttributeColumns(isGoalkeeper) {
   const { Technical, Mental, Physical, Goalkeeping } = ATTR_GROUPS;
   if (isGoalkeeper) {
@@ -3050,12 +3059,7 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
         const cards = groups.map(([catName, list, collapsible]) => {
           const rows = list.map(attr => {
             const val = attrs[attr] != null ? attrs[attr] : '-';
-            let colorClass = 'attr-val-low';
-            if (typeof val === 'number') {
-              if (val >= 16) colorClass = 'attr-val-top';
-              else if (val >= 11) colorClass = 'attr-val-good';
-              else if (val >= 6) colorClass = 'attr-val-avg';
-            }
+            const colorClass = attributeValueClass(val);
             const previous = previousAttributes?.[attr];
             let baseline = '';
             let change = '';
@@ -3065,7 +3069,7 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
               const tooltip = Number.isFinite(cost)
                 ? `เพิ่ม 1 แต้ม ใช้ประมาณ ${cost.toFixed(2)} CA`
                 : 'คงค่าพลังปัจจุบัน';
-              change = `<span class="text-muted" aria-hidden="true">→</span><span class="attr-val attr-val-projected" aria-label="ค่าประมาณ ${projected}" title="${tooltip}">${projected}</span>`;
+              change = `<span class="text-muted" aria-hidden="true">→</span><span class="attr-val ${attributeValueClass(projected)}" aria-label="ค่าประมาณ ${projected}" title="${tooltip}">${projected}</span>`;
             } else if (Number.isFinite(previous) && Number.isFinite(val)) {
               baseline = `<span class="attribute-previous" title="ค่าจากรอบที่เลือก">${previous}</span><span class="text-muted" aria-hidden="true">→</span>`;
               const delta = val - previous;
@@ -4166,10 +4170,7 @@ function renderAttrColumn(title, attrs) {
       <div class="attr-list">
         ${attrs.map(a => {
           const val = a.val || 0;
-          let valClass = 'attr-val-low';
-          if (val >= 16) valClass = 'attr-val-top';
-          else if (val >= 11) valClass = 'attr-val-good';
-          else if (val >= 6) valClass = 'attr-val-avg';
+          const valClass = attributeValueClass(val);
           const name = a.nameTh || a.name || '';
           const match = /^(.*) \(([^()]*)\)$/.exec(name);
           return `

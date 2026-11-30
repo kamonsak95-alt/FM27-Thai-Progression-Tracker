@@ -2,6 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
+const { getHistoryFilePath } = require('./historyEngine');
+const { version } = require('../package.json');
+const { readScanJson } = require('./readScanJson');
 
 function resolveScannerPath() {
   if (process.env.FMSS_SCANNER && fs.existsSync(process.env.FMSS_SCANNER)) {
@@ -21,6 +24,34 @@ function resolveScannerPath() {
 const SCANNER_EXE = resolveScannerPath();
 const DUMP_DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'FMSuperScout');
 const DUMP_FILE = path.join(DUMP_DIR, 'dump.json');
+
+function failureReason(error) {
+  if (error instanceof SyntaxError) return 'INVALID_JSON';
+  if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'ENOSPC', 'EIO', 'ERR_STRING_TOO_LONG', 'INVALID_STRUCTURE'].includes(error?.code)) return error.code;
+  return 'UNKNOWN';
+}
+
+function logScanFailure(stage, reason, elapsed, exitCode = null) {
+  try {
+    const dir = path.dirname(getHistoryFilePath());
+    const file = path.join(dir, 'scan-errors.log');
+    let previous = [];
+    if (fs.existsSync(file) && fs.statSync(file).size <= 16 * 1024) {
+      previous = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).slice(-19);
+    }
+    let dumpBytes = null;
+    try {
+      dumpBytes = fs.statSync(DUMP_FILE).size;
+    } catch {
+      // The dump may be missing or inaccessible.
+    }
+    const entry = { time: new Date().toISOString(), version, stage, reason, elapsedMs: elapsed, exitCode, dumpBytes };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, [...previous, JSON.stringify(entry)].join('\n') + '\n');
+  } catch {
+    // Logging must not prevent Tracker from reporting the original failure.
+  }
+}
 
 /**
  * Checks scanner availability and executable status
@@ -68,8 +99,12 @@ function getLatestDump() {
     return null;
   }
   try {
-    const raw = fs.readFileSync(DUMP_FILE, 'utf8');
-    const data = JSON.parse(raw);
+    const data = readScanJson(DUMP_FILE);
+    if (!Array.isArray(data.players)) {
+      const error = new Error('Scan JSON is missing a player list');
+      error.code = 'INVALID_STRUCTURE';
+      throw error;
+    }
 
     // Normalize gameDate if anomalous
     if (data.meta) {
@@ -77,9 +112,7 @@ function getLatestDump() {
     }
 
     // Filter out FM memory stubs / placeholder entities without valid names (name: '?')
-    if (Array.isArray(data.players)) {
-      data.players = data.players.filter(p => p && p.name && p.name.trim() && p.name.trim() !== '?');
-    }
+    data.players = data.players.filter(p => p && p.name && p.name.trim() && p.name.trim() !== '?');
     if (Array.isArray(data.staff)) {
       data.staff = data.staff.filter(s => s && s.name && s.name.trim() && s.name.trim() !== '?');
     }
@@ -109,6 +142,7 @@ function formatScanError(stdout, stderr) {
 function runScan() {
   return new Promise((resolve) => {
     if (!fs.existsSync(SCANNER_EXE)) {
+      logScanFailure('scanner', 'EXECUTABLE_MISSING', 0);
       return resolve({
         ok: false,
         error: `ไม่พบตัวสแกนที่: ${SCANNER_EXE}`
@@ -118,6 +152,7 @@ function runScan() {
     const start = Date.now();
     let stdout = '';
     let stderr = '';
+    let startFailed = false;
 
     const child = spawn(SCANNER_EXE, ['scan'], {
       windowsHide: true,
@@ -128,6 +163,8 @@ function runScan() {
     child.stderr.on('data', (d) => { stderr += d.toString(); });
 
     child.on('error', (err) => {
+      startFailed = true;
+      logScanFailure('scanner_start', failureReason(err), Date.now() - start);
       console.error('Scanner could not start:', err.message);
       resolve({
         ok: false,
@@ -136,8 +173,10 @@ function runScan() {
     });
 
     child.on('close', (code) => {
+      if (startFailed) return;
       const elapsed = Date.now() - start;
       if (code !== 0) {
+        logScanFailure('scanner_exit', 'NONZERO_EXIT', elapsed, code);
         console.error('Scanner failed:', code, stderr.trim(), stdout.trim());
         return resolve({
           ok: false,
@@ -150,14 +189,20 @@ function runScan() {
       // Check if dump was updated
       try {
         const dump = getLatestDump();
+        if (!dump) {
+          logScanFailure('dump_read', 'MISSING_DUMP', elapsed);
+          return resolve({ ok: false, error: 'สแกนเสร็จแล้ว แต่เปิดไฟล์ผลสแกนไม่ได้ กรุณาลองโหลดข้อมูลเกมอีกครั้ง', elapsed });
+        }
         resolve({
           ok: true,
+          dump,
           elapsed,
           meta: dump?.meta || null,
           playersCount: dump?.players?.length || 0,
           staffCount: dump?.staff?.length || 0
         });
       } catch (err) {
+        logScanFailure('dump_read', failureReason(err), elapsed);
         resolve({
           ok: false,
           error: 'สแกนเสร็จแล้ว แต่เปิดไฟล์ผลสแกนไม่ได้ กรุณาลองโหลดข้อมูลเกมอีกครั้ง',

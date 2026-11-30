@@ -2401,7 +2401,6 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .attribute-projection-toggle { margin-bottom: 8px; }
 .attribute-projection-key { margin: 0 0 6px; color: var(--accent-primary); text-align: end; }
 #modal-pa-projection-status:empty { display: none; }
-.attr-val-projected { background: #253c51; color: #b9def4; }
 
 .ca-progression[data-direction="up"] {
   --progress-color: #89cfaa;
@@ -2522,10 +2521,12 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .attribute-change[data-direction="up"] { color: #89cfaa; }
 .attribute-change[data-direction="down"] { color: var(--stat-red); }
 
-.attr-val-top { background: #233d38; color: #a5d4b9; } /* 16-20 */
-.attr-val-good { background: #253c51; color: #a6cde4; } /* 11-15 */
-.attr-val-avg { background: #433629; color: #e5be8f; }  /* 6-10 */
-.attr-val-low { background: #26374b; color: #a7b8cb; }  /* 1-5 */
+.attr-val-top,
+.attr-val-perfect { color: #4ce536; } /* 15–20 */
+.attr-val-perfect { box-shadow: inset 0 0 0 1px currentColor; }
+.attr-val-good { color: #ffce0b; } /* 10–14 */
+.attr-val-avg { color: #fcfcfc; } /* 7–9 */
+.attr-val-low { color: #a7a7a7; } /* 1–6 */
 
 /* Personality Grid */
 .hidden-stats-summary { cursor: pointer; font-size: 1rem; font-weight: 600; }
