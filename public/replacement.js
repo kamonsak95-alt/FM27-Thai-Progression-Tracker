@@ -58,7 +58,7 @@ async function searchPlayerReplacements() {
     maxAge: document.getElementById('replacement-age').value,
     minCA: document.getElementById('replacement-ca').value || '1',
     minPA: document.getElementById('replacement-pa').value || '1' });
-  const budget = document.getElementById('replacement-value').value;
+  const budget = getTransferFilterValue(document.getElementById('replacement-value'));
   if (budget !== '') params.set('maxValue', budget);
   let failureMessage = 'โหลดผลค้นหาไม่สำเร็จ กรุณาลองอีกครั้ง';
   try {
@@ -80,7 +80,7 @@ async function searchPlayerReplacements() {
     }
     const names = data.signature.map(key => PROFILE_ATTRIBUTE_LABELS[key] || key).join(', ');
     document.getElementById('replacement-signature').textContent = `จุดเด่นที่เน้นในการเทียบ: ${names}`;
-    document.getElementById('replacement-mode-note').textContent = `เงื่อนไขที่ใช้ค้นหา: ${params.get('position')} · อายุไม่เกิน ${params.get('maxAge')} ปี · ${data.criteria.minCA > 1 ? 'CA อย่างน้อย ' + data.criteria.minCA : 'ไม่จำกัด CA'} · ${data.criteria.minPA > 1 ? 'PA อย่างน้อย ' + data.criteria.minPA : 'ไม่จำกัด PA'} · ${budget !== '' ? 'มูลค่าไม่เกิน ' + formatCurrency(Number(budget)) : 'ไม่จำกัดมูลค่า'}`;
+    document.getElementById('replacement-mode-note').textContent = `เงื่อนไขที่ใช้ค้นหา: ${params.get('position')} · อายุไม่เกิน ${params.get('maxAge')} ปี · ${data.criteria.minCA > 1 ? 'CA อย่างน้อย ' + data.criteria.minCA : 'ไม่จำกัด CA'} · ${data.criteria.minPA > 1 ? 'PA อย่างน้อย ' + data.criteria.minPA : 'ไม่จำกัด PA'} · ${budget !== '' ? 'มูลค่าไม่เกิน ' + formatCurrency(Number(budget), true) : 'ไม่จำกัดมูลค่า'}`;
     replacementStatus.textContent = data.total
       ? `พบ ${data.total.toLocaleString()} คน · แสดง ${data.candidates.length} อันดับแรก เรียงตามสไตล์ที่ใกล้เคียง`
       : 'ไม่พบนักเตะที่ตรงเงื่อนไขและมีข้อมูลครบ ลองเพิ่มอายุหรืองบ หรือลด CA/PA ขั้นต่ำ';

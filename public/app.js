@@ -352,6 +352,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (group) button.dataset.positionGroup = group;
   });
   initEventListeners();
+  initMoneySettings();
   loadStatus().then(loadPlayers);
   checkForUpdates(true); // check quietly in background
   setInterval(() => {
@@ -464,11 +465,81 @@ const transferFilters = new Map([
 ]);
 const transferLabels = new Map(Array.from(transferFilters.get('transferStatus').options, option => [option.value, option.textContent]));
 
+// FM27 Pre-Game Editor → Database → Currencies, per pound sterling.
+const displayCurrencies = {
+  GBP: { symbol: '£', rate: 1 },
+  USD: { symbol: 'US$', rate: 1.348 },
+  EUR: { symbol: '€', rate: 1.164 },
+  THB: { symbol: '฿', rate: 44.8 }
+};
+const wagePeriods = {
+  week: { factor: 1, label: 'สัปดาห์' },
+  month: { factor: 52 / 12, label: 'เดือน' },
+  year: { factor: 52, label: 'ปี' }
+};
+let displayCurrency = displayCurrencies.GBP;
+let displayWagePeriod = wagePeriods.week;
+const convertedMoneyFilters = new WeakMap();
+
+function displayMoney(value, wage = false) {
+  return value * displayCurrency.rate * (wage ? displayWagePeriod.factor : 1);
+}
+
+function setMoneyFilterValue(field, base) {
+  const display = base === '' ? '' : String(Math.round(displayMoney(Number(base), field.dataset.moneyFilter === 'wage')));
+  field.value = formatMoneyFilter(display);
+  field.setCustomValidity('');
+  convertedMoneyFilters.set(field, { display, base });
+}
+
+function initMoneySettings() {
+  const currency = document.getElementById('display-currency');
+  const period = document.getElementById('display-wage-period');
+  const fields = [...document.querySelectorAll('[data-money-filter]')];
+  const apply = () => {
+    displayCurrency = displayCurrencies[currency.value];
+    displayWagePeriod = wagePeriods[period.value];
+    for (const label of document.querySelectorAll('[data-money-label]')) {
+      const unit = label.hasAttribute('data-wage-unit') ? `/${displayWagePeriod.label}` : '';
+      label.textContent = `${label.dataset.moneyLabel} (${displayCurrency.symbol}${unit})`;
+    }
+    for (const label of document.querySelectorAll('[data-table-wage-unit]')) {
+      label.textContent = `${label.dataset.tableWageUnit || 'ต่อ'}${displayWagePeriod.label}`;
+    }
+  };
+  const savedCurrency = localStorage.getItem('fm27.display-currency');
+  const savedPeriod = localStorage.getItem('fm27.display-wage-period');
+  if (Object.hasOwn(displayCurrencies, savedCurrency)) currency.value = savedCurrency;
+  if (Object.hasOwn(wagePeriods, savedPeriod)) period.value = savedPeriod;
+  apply();
+  const refresh = () => {
+    const limits = fields.map(getTransferFilterValue);
+    apply();
+    fields.forEach((field, index) => setMoneyFilterValue(field, limits[index]));
+    localStorage.setItem('fm27.display-currency', currency.value);
+    localStorage.setItem('fm27.display-wage-period', period.value);
+    loadPlayers();
+    if (stateStaff.total || el.tabBtnStaff.classList.contains('active')) loadStaff();
+    if (!squadSection.hidden) {
+      const activeView = squadBoard.querySelector('.squad-view-switch [aria-pressed="true"]')?.getAttribute('aria-controls');
+      loadSquadAnalysis().then(() => {
+        if (activeView && !squadSection.hidden) squadBoard.querySelector(`[aria-controls="${activeView}"]`)?.click();
+      });
+    }
+  };
+  currency.addEventListener('change', refresh);
+  period.addEventListener('change', refresh);
+}
+
 function getTransferFilterValue(field) {
   if (field.hasAttribute('data-money-filter')) {
     const raw = field.value.replaceAll(',', '').trim();
     const amount = Number(raw);
-    return /^\d+$/.test(raw) && Number.isSafeInteger(amount) && amount > 0 ? String(amount) : '';
+    const converted = convertedMoneyFilters.get(field);
+    if (converted?.display === raw) return converted.base;
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount <= 0) return '';
+    const base = Math.floor(amount / displayMoney(1, field.dataset.moneyFilter === 'wage'));
+    return base > 0 ? String(base) : '';
   }
   return field.validity.valid ? field.value : '';
 }
@@ -627,7 +698,7 @@ function getStaffExtraFilters() {
   const wage = Number(getTransferFilterValue(staffWage));
   if (wage) {
     params.set('maxWage', wage);
-    labels.push(`ค่าเหนื่อย ≤ £${wage.toLocaleString()}/สัปดาห์`);
+    labels.push(`ค่าเหนื่อย ≤ ${formatWage(wage, '–', true)}`);
   }
   if (staffTrainingStars.value) {
     params.set('training', staffTraining.value);
@@ -820,6 +891,7 @@ function initEventListeners() {
       if (event.key === 'Delete' && field.value[caret] === ',') field.setSelectionRange(caret + 1, caret + 1);
     });
     field.addEventListener('input', () => {
+      convertedMoneyFilters.delete(field);
       field.setCustomValidity('');
       const digits = field.value.replaceAll(',', '');
       if (!/^\d*$/.test(digits)) return;
@@ -836,7 +908,7 @@ function initEventListeners() {
     const format = () => {
       const raw = getTransferFilterValue(field);
       field.setCustomValidity(field.value.trim() && !raw ? 'กรอกจำนวนเต็มตั้งแต่ 1 ขึ้นไป' : '');
-      if (raw) field.value = formatMoneyFilter(raw);
+      if (raw) field.value = formatMoneyFilter(field.value.replaceAll(',', '').trim());
       if (!field.value.trim()) field.value = '';
     };
     field.addEventListener('change', format);
@@ -887,7 +959,8 @@ function initEventListeners() {
     const transfer = new Map(saved.transfer);
     for (const [key, field] of transferFilters) {
       const value = String(transfer.get(key) ?? '');
-      field.value = field.hasAttribute('data-money-filter') ? formatMoneyFilter(value) : value;
+      if (field.hasAttribute('data-money-filter')) setMoneyFilterValue(field, value);
+      else field.value = value;
       field.setCustomValidity('');
     }
     el.filterSearch.value = state.q;
@@ -926,8 +999,7 @@ function initEventListeners() {
     staffPreferredRole.checked = saved.preferredRole === true;
     staffTraining.value = saved.training;
     staffTrainingStars.value = saved.stars;
-    staffWage.value = formatMoneyFilter(String(saved.wage ?? ''));
-    staffWage.setCustomValidity('');
+    setMoneyFilterValue(staffWage, String(saved.wage ?? ''));
     staffSkills = new Map(saved.skills);
     for (const button of document.querySelectorAll('.staff-preset-btn')) {
       button.classList.toggle('active', button.dataset.staffPreset === stateStaff.preset);
@@ -1732,8 +1804,8 @@ function updatePlayerFilterSummary() {
   for (const [key, field] of transferFilters) {
     const value = getTransferFilterValue(field);
     if (!value) continue;
-    if (key === 'maxValue') labels.push(`มูลค่า ≤ £${Number(value).toLocaleString()}`);
-    if (key === 'maxWage') labels.push(`ค่าเหนื่อย ≤ £${Number(value).toLocaleString()}/สัปดาห์`);
+    if (key === 'maxValue') labels.push(`มูลค่า ≤ ${formatCurrency(Number(value), true)}`);
+    if (key === 'maxWage') labels.push(`ค่าเหนื่อย ≤ ${formatWage(Number(value), '–', true)}`);
     if (key === 'transferStatus') labels.push(transferLabels.get(value));
     if (key === 'contractMonths') labels.push(`สัญญาหมดภายใน ${value} เดือน`);
   }
@@ -2245,7 +2317,7 @@ function renderStaffContractPlan(contracts, horizon) {
       <tbody>${rows.map(person => `<tr>
         <td><button type="button" class="player-name player-name-button" data-squad-staff-profile="${Number(person.id)}">${escapeHtml(person.name)}</button></td>
         <td>${escapeHtml(person.role)}</td><td>${formatGameDate(person.end)}</td>
-        <td>${formatWeeklyWage(person.wage, '–', '/w')}</td>
+        <td>${formatWage(person.wage, '–', true)}</td>
         <td><button type="button" class="btn btn-secondary btn-sm" data-staff-replacement="${escapeHtml(person.roleId)}"
           data-role-label="${escapeHtml(person.role)}">หาคนแทน</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p>ไม่มีทีมงานหมดสัญญาในช่วงนี้</p>'}`;
@@ -2353,7 +2425,7 @@ function renderSquadContractRows(plan) {
       <tbody>${plan.slots.map(slot => `<tr>
         <td>${escapeHtml(slot.label)}</td>
         <td><strong>${slot.remaining} จาก ${slot.count} คน</strong> · แนะนำ ${slot.target} คน${slot.unknown ? `<br><span class="text-muted">ไม่ทราบวันหมดสัญญา ${slot.unknown} คน</span>` : ''}</td>
-        <td>${slot.expiring.map(player => `<div>${renderSquadPlayerName(player)} · ${formatGameDate(player.end)} · ${formatWeeklyWage(player.wage, 'ไม่ระบุค่าเหนื่อย', '/w')}</div>`).join('') || '–'}</td>
+        <td>${slot.expiring.map(player => `<div>${renderSquadPlayerName(player)} · ${formatGameDate(player.end)} · ${formatWage(player.wage, 'ไม่ระบุค่าเหนื่อย', true)}</div>`).join('') || '–'}</td>
         <td>${slot.replacements.map(player => `<div>${renderSquadPlayerName(player)} · อายุ ${player.age} · CA ${Number(player.ca) || '–'} / PA ${Number(player.pa) || '–'}</div>`).join('')}
           ${slot.expiring.length && slot.remaining < slot.target ? `<button type="button" class="btn btn-secondary btn-sm" data-squad-scout="${slot.positions.join(',')}">ค้นหาผู้เล่นนอกทีม</button>` : '–'}
         </td></tr>`).join('')}</tbody></table></div>` : '<p>ไม่มีตำแหน่งที่พบสัญญาครบกำหนดหรือไม่ทราบวันหมดสัญญาในช่วงนี้</p>'}`;
@@ -2876,7 +2948,7 @@ function renderTable(players, comparisonDate, refCode) {
     }
 
     const valueStr = formatCurrency(p.value);
-    const wageStr = formatWeeklyWage(p.wage, '–', '/w');
+    const wageStr = formatWage(p.wage);
 
     return `
       <tr data-ref="${escapeHtml(refCode || '')}" onclick="openPlayerModal(${p.id}, this.dataset.ref)">
@@ -2898,8 +2970,8 @@ function renderTable(players, comparisonDate, refCode) {
         <td class="text-center player-table-secondary">${renderPlayerTrend(p.trend)}</td>
         <td class="text-right">${growthBadge}</td>
         <td class="text-center text-secondary player-table-secondary">${transferInterestLabels.get(p.transferInterest) ?? '–'}</td>
-        <td class="text-right text-secondary font-mono player-table-secondary">${valueStr}</td>
-        <td class="text-right text-secondary font-mono player-table-secondary player-fee-cell">${formatAskingPrice(p.askingPriceEstimate)}</td>
+        <td class="text-right text-secondary font-mono player-table-secondary player-value-cell" title="${formatCurrency(p.value, true)}">${valueStr}</td>
+        <td class="text-right text-secondary font-mono player-table-secondary player-fee-cell" title="${formatMoneyRange(p.askingPriceEstimate, value => formatCurrency(value, true))}">${formatMoneyRange(p.askingPriceEstimate)}</td>
         <td class="text-right text-muted font-mono player-table-secondary weekly-wage-cell">${wageStr}</td>
       </tr>
     `;
@@ -2978,11 +3050,11 @@ async function openPlayerModal(id, expectedRef, expectedScanId) {
     height.textContent = height.hidden ? '' : `${player.height} ซม.`;
     document.getElementById('modal-reputation').textContent = reputationLabel ?? 'ไม่ระบุ';
     document.getElementById('modal-value').textContent = formatCurrency(player.value);
-    document.getElementById('modal-asking-price').textContent = formatAskingPrice(askingPriceEstimate);
+    document.getElementById('modal-asking-price').textContent = formatMoneyRange(askingPriceEstimate);
     const foot = footLabels.get(preferredFoot);
     document.getElementById('modal-foot').textContent = preferredFoot === 'both'
       ? 'ถนัดทั้งสองเท้า' : foot ? `ถนัดเท้า${foot}` : 'ไม่ระบุเท้าถนัด';
-    document.getElementById('modal-wage').textContent = formatWeeklyWage(player.wage, 'ไม่ระบุ');
+    document.getElementById('modal-wage').textContent = formatWage(player.wage, 'ไม่ระบุ');
     document.getElementById('modal-contract-end').textContent = formatGameDate(contractEnd) || 'ไม่ระบุ';
     document.getElementById('modal-transfer-status').textContent = transferStatuses.map(status => transferLabels.get(status)).filter(Boolean).join(' · ') || '–';
     document.getElementById('modal-ca').textContent = player.ca;
@@ -3294,7 +3366,7 @@ function renderPlayerComparison(left, right) {
     row('CA', left.ca, right.ca, true),
     row('PA', left.pa, right.pa, true),
     row('มูลค่า', left.value, right.value, false, formatCurrency),
-    row('ค่าเหนื่อยต่อสัปดาห์', left.wage, right.wage, false, formatWeeklyWage),
+    row(`ค่าเหนื่อยต่อ${displayWagePeriod.label}`, left.wage, right.wage, false, formatWage),
     ...Object.entries(ATTR_GROUPS).flatMap(([title, attrs]) => [
       group(title),
       ...attrs.map(attr => row(attr, left.attrs?.[attr], right.attrs?.[attr], true))
@@ -3309,13 +3381,14 @@ function renderStaffComparison(left, right) {
     if (row.group) return `<tr class="compare-group"><th colspan="3">${escapeHtml(row.group)}</th></tr>`;
     const comparable = row.highlight && Number.isFinite(row.a) && Number.isFinite(row.b);
     const difference = comparable ? Math.abs(row.a - row.b) : 0;
-    const format = value => row.stars ? `★ ${value.toFixed(1)}` : row.wage ? formatWeeklyWage(value) : String(value);
+    const format = value => row.stars ? `★ ${value.toFixed(1)}` : row.wage ? formatWage(value) : String(value);
     const cell = (value, other) => {
       const higher = comparable && value > other;
       const delta = higher ? `<small class="compare-difference">+${row.stars ? difference.toFixed(1) : difference}</small>` : '';
       return `<td${higher ? ' class="compare-higher"' : ''}>${value == null || value === '' ? '—' : escapeHtml(format(value))}${delta}</td>`;
     };
-    return `<tr>${cell(row.a, row.b)}<th scope="row">${escapeHtml(row.label)}</th>${cell(row.b, row.a)}</tr>`;
+    const label = row.wage ? `ค่าเหนื่อยต่อ${displayWagePeriod.label}` : row.label;
+    return `<tr>${cell(row.a, row.b)}<th scope="row">${escapeHtml(label)}</th>${cell(row.b, row.a)}</tr>`;
   }).join('');
 }
 
@@ -3595,21 +3668,25 @@ function formatSaveRefCode(refCode) {
   return refCode?.replace(/^#[^-]+-([0-9a-f]{6})$/i, '#FM-$1') || '-';
 }
 
-function formatWeeklyWage(value, fallback = '–', suffix = '') {
-  return Number.isFinite(value) && value > 0 ? `£${value.toLocaleString()}${suffix}` : fallback;
+function formatWage(value, fallback = '–', showUnit = false) {
+  if (!Number.isFinite(value) || value <= 0) return fallback;
+  const suffix = showUnit ? `/${displayWagePeriod.label}` : '';
+  return `${displayCurrency.symbol}${Math.round(displayMoney(value, true)).toLocaleString()}${suffix}`;
 }
 
-function formatCurrency(val) {
-  if (val == null || val === 0) return '-';
-  if (val >= 1000000) return `£${(val / 1000000).toFixed(1)}M`;
-  if (val >= 1000) return `£${(val / 1000).toFixed(0)}K`;
-  return `£${val.toLocaleString()}`;
+function formatCurrency(value, full = false) {
+  if (value == null || value === 0) return '-';
+  const amount = displayMoney(value);
+  if (!full && amount >= 1000000000) return `${displayCurrency.symbol}${Number((amount / 1000000000).toFixed(2))}B`;
+  if (!full && amount >= 1000000) return `${displayCurrency.symbol}${Number((amount / 1000000).toFixed(1))}M`;
+  if (!full && amount >= 1000) return `${displayCurrency.symbol}${(amount / 1000).toFixed(0)}K`;
+  return `${displayCurrency.symbol}${Math.round(amount).toLocaleString()}`;
 }
 
-function formatAskingPrice(range) {
+function formatMoneyRange(range, format = formatCurrency) {
   if (!range) return '–';
-  const low = formatCurrency(range.low);
-  const high = formatCurrency(range.high);
+  const low = format(range.low);
+  const high = format(range.high);
   return low === high ? low : `${low}–${high}`;
 }
 
@@ -3992,7 +4069,7 @@ function renderStaffTable(staffList) {
     }
 
     // Wage
-    const wageStr = formatWeeklyWage(s.wage, '–', '/w');
+    const wageStr = formatWage(s.wage);
 
     return `
       <tr class="clickable-row staff-row" data-id="${s.id}">
@@ -4018,7 +4095,7 @@ function renderStaffTable(staffList) {
           </div>
         </td>
         <td class="text-right text-sm text-muted font-mono weekly-wage-cell">${wageStr}</td>
-        <td class="text-right text-sm text-secondary font-mono weekly-wage-cell">${formatAskingPrice(s.wageEstimate)}</td>
+        <td class="text-right text-sm text-secondary font-mono weekly-wage-cell">${formatMoneyRange(s.wageEstimate, formatWage)}</td>
       </tr>
     `;
   }).join('');
@@ -4121,8 +4198,8 @@ async function openStaffModal(id, opener = document.activeElement) {
       `<div class="ability-block"><div class="ability-label">${label}</div><div class="ability-number${label.startsWith('PA') ? ' text-secondary' : ''}">${escapeHtml(String(value || '–'))}</div></div>`).join('');
 
     const contract = [
-      ['ค่าเหนื่อยต่อสัปดาห์', formatWeeklyWage(s.wage, 'ไม่ระบุ')],
-      ['งบค่าเหนื่อย (ประมาณ/สัปดาห์)', formatAskingPrice(s.wageEstimate)],
+      [`ค่าเหนื่อยต่อ${displayWagePeriod.label}`, formatWage(s.wage, 'ไม่ระบุ')],
+      [`งบค่าเหนื่อย (ประมาณ/${displayWagePeriod.label})`, formatMoneyRange(s.wageEstimate, formatWage)],
       ['สถานะการจ้างงาน', s.isFreeAgent ? 'ว่างงาน' : 'มีสังกัด'],
       ['สัญญาหมด', formatGameDate(s.expires) || 'ไม่ระบุ'],
       ['ชื่อเสียง', s.worldRep > 0 || s.curRep > 0 ? s.repLabel.split(' (')[0] : 'ไม่ระบุ']

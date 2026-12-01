@@ -402,6 +402,9 @@ body {
   text-align: end;
 }
 
+.money-settings { display: inline-flex; gap: 4px; align-items: center; max-width: 100%; }
+.money-settings .form-select { width: auto; min-width: 0; }
+
 .header-notice {
   margin: 0;
   color: var(--text-muted);
@@ -1430,7 +1433,18 @@ body {
 .player-col-fee { width: 12%; }
 .player-col-wage { width: 8%; }
 .weekly-wage-cell,
-#players-table .player-fee-cell { white-space: nowrap; }
+#players-table :is(.player-value-cell, .player-fee-cell) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-wage-unit {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.75em;
+  font-weight: 400;
+}
 
 .table-sort-button {
   appearance: none;
@@ -1442,7 +1456,13 @@ body {
   cursor: pointer;
 }
 
-#players-table .player-fee-heading.active-sort::after { content: none; }
+#players-table .money-heading.active-sort::after { content: none; }
+.money-heading > .table-sort-button { white-space: nowrap; }
+.money-heading:not([aria-sort]) > .table-sort-button::after {
+  content: ' ▼';
+  font-size: 0.7rem;
+  visibility: hidden;
+}
 #staff-table th.active-sort::after { content: none; }
 th[aria-sort="ascending"] > .table-sort-button::after { content: ' ▲'; font-size: 0.7rem; }
 th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-size: 0.7rem; }
@@ -1543,8 +1563,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .staff-col-club { width: 12%; }
 .staff-col-rating { width: 5%; }
 .staff-col-skills { width: 12%; }
-.staff-col-wage { width: 8%; }
-.staff-col-wage-estimate { width: 14%; }
+.staff-col-wage { width: 10%; }
+.staff-col-wage-estimate { width: 12%; }
 .staff-col-reputation { width: 9%; }
 
 #staff-table td,

@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg?v=blue-ball">
   <link rel="apple-touch-icon" href="icon.svg?v=blue-ball">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap-grid.min.css">
-  <link rel="stylesheet" href="style.css?v=1.0.50">
+  <link rel="stylesheet" href="style.css?v=1.0.51">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -54,6 +54,15 @@
           <button type="button" id="btn-career-details" class="btn btn-secondary btn-sm disclosure-button"
             aria-expanded="false" aria-controls="career-details">รายละเอียดเซฟ</button>
           <button type="button" id="open-manager-confirmation" class="btn btn-secondary btn-sm" hidden>ยืนยันกุนซือและวันที่</button>
+          <div class="money-settings" role="group" aria-label="การแสดงจำนวนเงิน">
+            <select id="display-currency" class="form-select form-select-sm" aria-label="สกุลเงิน" title="ใช้อัตราจาก FM27 Pre-Game Editor ตัวเลขอาจต่างจากยอดย่อในเกม">
+              <option value="GBP">£ GBP</option><option value="USD">US$ USD</option>
+              <option value="EUR">€ EUR</option><option value="THB">฿ THB</option>
+            </select>
+            <select id="display-wage-period" class="form-select form-select-sm" aria-label="หน่วยค่าเหนื่อย" title="คิด 52 สัปดาห์ต่อปี และ 12 เดือนต่อปี">
+              <option value="week">ต่อสัปดาห์</option><option value="month">ต่อเดือน</option><option value="year">ต่อปี</option>
+            </select>
+          </div>
           <div class="header-scan-action">
             <button id="btn-scan" class="btn btn-primary" aria-describedby="new-save-notice"
               title="โหลดข้อมูลล่าสุดจากเกม FM27 ที่กำลังเปิดอยู่ (ตรวจจับเซฟอัตโนมัติ)">
@@ -277,8 +286,8 @@
       </div>
         </div>
       <div class="player-transfer-filters">
-        <label>มูลค่าสูงสุด (£)<input type="text" inputmode="numeric" data-money-filter id="filter-max-value" class="form-input" placeholder="ไม่จำกัด"></label>
-        <label>ค่าเหนื่อยสูงสุด (£/สัปดาห์)<input type="text" inputmode="numeric" data-money-filter id="filter-max-wage" class="form-input" placeholder="ไม่จำกัด"></label>
+        <label><span data-money-label="มูลค่าสูงสุด">มูลค่าสูงสุด (£)</span><input type="text" inputmode="numeric" data-money-filter="value" id="filter-max-value" class="form-input" placeholder="ไม่จำกัด"></label>
+        <label><span data-money-label="ค่าเหนื่อยสูงสุด" data-wage-unit>ค่าเหนื่อยสูงสุด (£/สัปดาห์)</span><input type="text" inputmode="numeric" data-money-filter="wage" id="filter-max-wage" class="form-input" placeholder="ไม่จำกัด"></label>
         <label>สถานะย้ายทีม
           <select id="filter-transfer-status" class="form-select">
             <option value="">ทุกสถานะ</option><option value="free">ไร้สังกัด</option>
@@ -494,11 +503,11 @@
               <th data-sort="trendScore" class="sortable text-center player-table-secondary" title="แนวโน้มพัฒนาการประเมินจากอายุและช่องว่าง CA/PA">แนวโน้ม</th>
               <th id="player-ca-comparison-heading" data-sort="deltaCA" class="sortable text-right" aria-describedby="player-comparison-basis">CA เทียบรอบแรก</th>
               <th scope="col" data-sort="transferInterest" class="sortable text-center player-table-secondary" title="ประเมินความสนใจย้ายมาทีมเราจากส่วนต่างชื่อเสียง ผลจริงขึ้นอยู่กับการเจรจาในเกม">สนใจย้ายทีม</th>
-              <th data-sort="value" class="sortable text-right player-table-secondary" title="มูลค่าประเมินในตลาด">มูลค่า</th>
-              <th scope="col" data-sort="askingPriceEstimate" class="sortable text-right player-table-secondary player-fee-heading">
+              <th scope="col" data-sort="value" class="sortable text-right player-table-secondary money-heading"><button type="button" class="table-sort-button" title="มูลค่าประเมินในตลาด">มูลค่า</button></th>
+              <th scope="col" data-sort="askingPriceEstimate" class="sortable text-right player-table-secondary money-heading">
                 <button type="button" class="table-sort-button" aria-label="เรียงตามค่าซื้อขั้นต่ำ" title="เรียงตามราคาต่ำสุดของช่วงค่าซื้อ">ค่าซื้อ (ประมาณ)</button>
               </th>
-              <th data-sort="wage" class="sortable text-right player-table-secondary" title="ค่าเหนื่อยต่อสัปดาห์">ค่าเหนื่อย</th>
+              <th scope="col" data-sort="wage" class="sortable text-right player-table-secondary money-heading"><button type="button" class="table-sort-button">ค่าเหนื่อย</button><span class="table-wage-unit" data-table-wage-unit>ต่อสัปดาห์</span></th>
             </tr>
           </thead>
           <tbody id="table-body">
@@ -650,8 +659,8 @@
         </div>
         <div class="player-extra-filter-grid staff-extra-grid staff-filter-recruitment">
           <div class="filter-group">
-            <label for="staff-max-wage">ค่าเหนื่อยสูงสุด (£/สัปดาห์)</label>
-            <input id="staff-max-wage" class="form-input" type="text" inputmode="numeric" data-money-filter placeholder="ไม่จำกัด">
+            <label for="staff-max-wage" data-money-label="ค่าเหนื่อยสูงสุด" data-wage-unit>ค่าเหนื่อยสูงสุด (£/สัปดาห์)</label>
+            <input id="staff-max-wage" class="form-input" type="text" inputmode="numeric" data-money-filter="wage" placeholder="ไม่จำกัด">
           </div>
           <div class="filter-group">
             <label for="staff-training">หมวดฝึกซ้อม</label>
@@ -723,8 +732,8 @@
               <th scope="col" data-staff-sort="pa" class="sortable text-center"><button type="button" class="table-sort-button" title="ศักยภาพ">PA</button></th>
               <th scope="col" data-staff-sort="roleSkill" class="sortable text-center"><button type="button" class="table-sort-button" title="เทียบคะแนนทักษะตามสายงานในสเกล 20">ทักษะหลัก / ดาว</button></th>
               <th scope="col" data-staff-sort="rep" class="sortable"><button type="button" class="table-sort-button">ชื่อเสียง</button></th>
-              <th scope="col" data-staff-sort="wage" class="sortable text-right"><button type="button" class="table-sort-button">ค่าเหนื่อย</button></th>
-              <th scope="col" data-staff-sort="wageEstimate" class="sortable text-right"><button type="button" class="table-sort-button" title="ช่วงค่าเหนื่อยต่อสัปดาห์จากทีมงานตำแหน่งและชื่อเสียงใกล้กัน · เรียงตามค่าต่ำสุด">งบค่าเหนื่อย (ประมาณ)</button></th>
+              <th scope="col" data-staff-sort="wage" class="sortable text-right money-heading"><button type="button" class="table-sort-button">ค่าเหนื่อย</button><span class="table-wage-unit" data-table-wage-unit>ต่อสัปดาห์</span></th>
+              <th scope="col" data-staff-sort="wageEstimate" class="sortable text-right money-heading"><button type="button" class="table-sort-button" title="ช่วงค่าเหนื่อยโดยประมาณจากทีมงานตำแหน่งและชื่อเสียงใกล้กัน · เรียงตามค่าต่ำสุด">งบค่าเหนื่อย</button><span class="table-wage-unit" data-table-wage-unit="ประมาณ/">ประมาณ/สัปดาห์</span></th>
             </tr>
           </thead>
           <tbody id="staff-table-body">
@@ -842,7 +851,7 @@
           <dl class="player-contract-details">
           <div><dt>มูลค่า</dt><dd id="modal-value"></dd></div>
           <div title="ช่วงค่าตัวที่ Tracker ประเมินว่าสโมสรเราอาจต้องจ่าย"><dt>ค่าซื้อโดยประมาณ</dt><dd id="modal-asking-price"></dd></div>
-          <div><dt>ค่าเหนื่อยต่อสัปดาห์</dt><dd id="modal-wage"></dd></div>
+          <div><dt data-money-label="ค่าเหนื่อย" data-wage-unit>ค่าเหนื่อย (£/สัปดาห์)</dt><dd id="modal-wage"></dd></div>
           <div><dt>สัญญาหมด</dt><dd id="modal-contract-end"></dd></div>
           <div class="player-contract-status"><dt>สถานะย้ายทีม</dt><dd id="modal-transfer-status"></dd></div>
           </dl>
@@ -1082,7 +1091,7 @@
       <label>อายุไม่เกิน<input id="replacement-age" class="form-input" type="number" min="15" max="99" value="25" required></label>
       <label>CA ขั้นต่ำ<input id="replacement-ca" class="form-input" type="number" min="1" max="200" placeholder="ไม่จำกัด"></label>
       <label>PA ขั้นต่ำ<input id="replacement-pa" class="form-input" type="number" min="1" max="200" placeholder="ไม่จำกัด"></label>
-      <label>มูลค่าไม่เกิน (£)<input id="replacement-value" class="form-input" type="number" min="0" step="any" placeholder="ไม่จำกัด"></label>
+      <label><span data-money-label="มูลค่าไม่เกิน">มูลค่าไม่เกิน (£)</span><input id="replacement-value" class="form-input" type="text" inputmode="numeric" data-money-filter="value" placeholder="ไม่จำกัด"></label>
       <button type="submit" class="btn btn-primary">ค้นหาตัวแทน</button>
     </form>
     </div>
@@ -1134,8 +1143,8 @@
       <button type="button" id="confirm-compact-history" class="btn btn-primary btn-sm" disabled>ยืนยันลดขนาด</button>
     </form>
   </dialog>
-  <script src="squad-formation.js?v=1.0.50"></script>
-  <script src="app.js?v=1.0.50"></script>
-  <script src="replacement.js?v=1.0.35"></script>
+  <script src="squad-formation.js?v=1.0.51"></script>
+  <script src="app.js?v=1.0.51"></script>
+  <script src="replacement.js?v=1.0.51"></script>
 </body>
 </html>
