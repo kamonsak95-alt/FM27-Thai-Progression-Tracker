@@ -1,8 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { analyzeFormation, formationNeeds, formations, recommendFormations } = require('../public/squad-formation');
+const playerRoles = require('../public/player-roles');
 
 const player = (id, ca, posNat, posArr = posNat) => ({ id, name: 'Player ' + id, ca, posNat, posArr });
+const roleAttributes = (role, score) => Object.fromEntries(playerRoles.keys(role).map(key => [key, score]));
+const wingerAttributes = score => roleAttributes('Winger', score);
 
 test('ranks three standard plans by distinct starters, natural positions and bench coverage', () => {
   const roster = formations['4-3-3'].map((pos, index) => player(index + 1, 140, [pos]));
@@ -20,9 +23,9 @@ test('ranks three standard plans by distinct starters, natural positions and ben
 test('suggested roles affect lineup selection and use only known attributes', () => {
   const winger = {
     ...player(2, 130, ['AML']),
-    attrs: { Crossing: 19, Dribbling: 19, Acceleration: 19, Pace: 19, Technique: 19 }
+    attrs: wingerAttributes(19)
   };
-  const other = { ...player(1, 150, ['AML']), attrs: { Crossing: 10, Dribbling: 10, Acceleration: 10, Pace: 10, Technique: 10 } };
+  const other = { ...player(1, 150, ['AML']), attrs: wingerAttributes(10) };
   const keeper = player(3, 140, ['GK']);
   const plans = recommendFormations([other, winger, keeper]);
   const plan = plans.find(result => result.slots.some(slot => slot.position === 'AML'));
@@ -102,7 +105,7 @@ test('one utility substitute does not count as independent backup on both wings'
 test('a clear advantage in the selected role can beat a natural position', () => {
   const positions = formations['4-4-2'];
   const roles = Array(11).fill(''); roles[5] = 'Winger';
-  const attrs = score => ({ Crossing: score, Dribbling: score, Acceleration: score, Pace: score, Technique: score });
+  const attrs = wingerAttributes;
   const roster = [
     { ...player(1, 180, ['ML']), attrs: attrs(10) },
     { ...player(2, 100, ['ML']), attrs: attrs(16) },
@@ -123,7 +126,7 @@ test('the best role fit stays available to fill another slot in the XI', () => {
   const positions = [...formations['4-3-3']];
   const roles = Array(11).fill('');
   roles[6] = 'Channel Midfielder';
-  const attrs = score => ({ OffTheBall: score, WorkRate: score, Stamina: score, Acceleration: score, Passing: score });
+  const attrs = score => roleAttributes('Channel Midfielder', score);
   const roster = [
     { ...player(1, 145, ['MC']), attrs: attrs(16) },
     { ...player(2, 176, ['AMC'], ['AMC', 'MC']), attrs: attrs(18) },
@@ -146,7 +149,7 @@ test('missing or invalid role attributes stay unknown and unselected roles prese
   assert.equal(slots[5].reserve.roleScore, null);
   assert.equal(analyzeFormation(positions, roster)[5].role, '');
   assert.equal(analyzeFormation(positions, roster)[5].starter.roleScore, null);
-  roster[1].attrs = { Crossing: 20, Dribbling: 20, Acceleration: 20, Pace: 20, Technique: 20 };
+  roster[1].attrs = wingerAttributes(20);
   assert.equal(analyzeFormation(positions, roster, roles)[5].starter.id, 1);
   assert.equal(analyzeFormation(positions, roster, roles)[5].reserve.roleScore, 20);
 });
@@ -189,10 +192,8 @@ test('different roles assign two natural center-backs by fit and keep missing va
   const positions = formations['4-4-2'];
   const roles = Array(11).fill('');
   roles[2] = 'Centre-Back'; roles[3] = 'Ball-Playing Centre-Back';
-  const defender = { Marking: 18, Tackling: 18, Heading: 18, Positioning: 18, Anticipation: 18, JumpingReach: 18,
-    Passing: 5, Vision: 5, Composure: 5, Technique: 5 };
-  const passer = { Marking: 8, Tackling: 16, Heading: 8, Positioning: 16, Anticipation: 8, JumpingReach: 8,
-    Passing: 16, Vision: 16, Composure: 16, Technique: 16 };
+  const defender = { ...roleAttributes('Ball-Playing Centre-Back', 5), ...roleAttributes('Centre-Back', 18) };
+  const passer = roleAttributes('Ball-Playing Centre-Back', 16);
   const roster = [{ ...player(1, 150, ['DC']), attrs: passer }, { ...player(2, 140, ['DC']), attrs: defender }];
   const slots = analyzeFormation(positions, roster, roles);
   assert.equal(slots[2].starter.id, 2);

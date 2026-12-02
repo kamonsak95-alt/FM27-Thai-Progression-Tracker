@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { findReplacements, POSITION_ATTRIBUTES } = require('../server/replacementEngine');
+const playerRoles = require('../public/player-roles');
 const attrs = Object.fromEntries(POSITION_ATTRIBUTES.MC.map((key, i) => [key, 10 + i % 6]));
 const source = { id: 1, pos: 'MC, DM', age: 35, ca: 160, attrs };
 const player = (id, overrides = {}) => ({ ...source, id, age: 21, ca: 140, pa: 160, value: 1000000, ...overrides });
@@ -40,4 +41,20 @@ test('filters before ranking, excludes missing data and never uses PA to improve
   assert.equal(result.candidates[0].score, result.candidates[1].score);
   assert.throws(() => findReplacements(pool, source, { position: 'GK' }));
   assert.throws(() => findReplacements(pool, { ...source, attrs: {} }, { position: 'MC' }));
+});
+
+test('uses FM27 role attributes for similarity and returns the shared role score separately', () => {
+  const role = 'Target Forward';
+  const { key, attributes } = playerRoles.highlights(role);
+  const roleAttrs = Object.fromEntries(attributes.map((attribute, index) => [attribute, 10 + index % 7]));
+  const target = { ...source, pos: 'ST', attrs: roleAttrs };
+  const similar = player(2, { pos: 'ST', attrs: Object.fromEntries(attributes.map(attribute => [attribute, roleAttrs[attribute] - 2])) });
+  const different = player(3, { pos: 'ST', attrs: Object.fromEntries(attributes.map(attribute => [attribute, 30 - roleAttrs[attribute]])) });
+  const result = findReplacements([different, similar, player(4, { pos: 'ST', attrs: {} })], target, { position: 'ST', role });
+  assert.deepEqual(result.candidates.map(candidate => candidate.id), [2, 3]);
+  assert.equal(result.candidates[0].score, 100);
+  assert.equal(result.candidates[0].roleScore, playerRoles.score(similar.attrs, role));
+  assert.ok(result.candidates[0].roleScore < result.candidates[1].roleScore);
+  assert.ok(result.signature.every(attribute => key.includes(attribute)));
+  assert.throws(() => findReplacements([], source, { position: 'MC', role }), /บทบาท/);
 });

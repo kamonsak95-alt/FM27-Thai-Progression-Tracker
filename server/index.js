@@ -857,7 +857,8 @@ const server = http.createServer(async (req, res) => {
 
     // My Club only
     if (query.excludeMyClub === '1' && dump.meta?.myClub) {
-      result = result.filter(player => player.club !== dump.meta.myClub);
+      const club = dump.meta.myClub;
+      result = result.filter(player => player.club !== club && player.ownerClub !== club);
     }
     if (query.myClub === '1' && dump.meta?.myClub) {
       result = result.filter(p => p.club === dump.meta.myClub);
@@ -867,12 +868,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (rolePositions.length) {
-      const keys = playerRoles.keys(role);
       result = result.flatMap(player => {
-        const values = keys.map(key => player.attrs?.[key]);
-        if (!values.every(value => Number.isInteger(value) && value >= 1 && value <= 20)) return [];
-        const roleScore = values.reduce((sum, value) => sum + value, 0) / values.length;
-        return [{ ...player, roleScore }];
+        const roleScore = playerRoles.score(player.attrs, role);
+        return roleScore === null ? [] : [{ ...player, roleScore }];
       });
     }
 
@@ -972,7 +970,7 @@ const server = http.createServer(async (req, res) => {
     const source = dump.players.find(player => player.id === id);
     if (!source) return sendJson(res, 404, { error: 'ไม่พบต้นแบบในรอบสแกนนี้' });
     try {
-      const result = findReplacements(dump.players, source, { position: query.position, mode, maxAge, minCA, minPA, maxValue });
+      const result = findReplacements(dump.players, source, { position: query.position, role: query.role, mode, maxAge, minCA, minPA, maxValue });
       return sendJson(res, 200, { ...result, refCode: cachedRefCode, scanId: dump.meta?.scanId });
     } catch (error) {
       return sendJson(res, 400, { error: error.message });

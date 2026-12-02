@@ -17,10 +17,7 @@ const squadFormation = (() => {
   };
 
   function roleScore(player, role) {
-    const keys = roleDefinitions.keys(role);
-    const values = keys.map(key => player.attrs?.[key]);
-    return values.length && values.every(value => Number.isInteger(value) && value >= 1 && value <= 20)
-      ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    return roleDefinitions.score(player.attrs, role);
   }
 
   function bestRole(player, position) {

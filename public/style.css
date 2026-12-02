@@ -192,6 +192,9 @@ body {
 #replacement-mode-note { margin-bottom: 16px; }
 .replacement-filters label { display: grid; gap: 6px; font-size: .8rem; color: var(--text-muted); }
 .replacement-filters input, .replacement-filters select { width: 100%; min-width: 0; }
+.replacement-advanced { grid-column: 1 / -1; font-size: .8rem; }
+.replacement-advanced summary { cursor: pointer; padding-block: 6px; }
+.replacement-advanced-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
 .replacement-filters > button { grid-column: 1 / -1; justify-self: end; }
 .replacement-method { margin-bottom: 16px; }
 .replacement-method summary { cursor: pointer; }
@@ -207,7 +210,9 @@ body {
 .replacement-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .replacement-comparison-details summary { cursor: pointer; }
 .replacement-comparison-details p { margin-top: 8px; }
-@media (max-width: 600px) { .replacement-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .replacement-filters, .replacement-advanced-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .feedback-dialog {
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
@@ -1535,6 +1540,31 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
   overflow-wrap: anywhere;
 }
 .player-contract-status { grid-column: 1 / -1; }
+
+.profile-role-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.profile-role-header .section-title { margin: 0; }
+.profile-role-header select { max-width: 100%; }
+#modal-role-score { margin: 4px 0 8px; }
+.profile-role-findings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.profile-role-findings > div { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.profile-role-findings h4 { margin: 0 0 4px; font-size: .875rem; }
+.profile-role-findings ul { list-style: none; margin: 0; padding: 0; }
+.profile-role-findings li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: .8125rem;
+}
+.profile-role-findings li small { color: var(--text-muted); }
+@media (max-width: 480px) { .profile-role-findings { grid-template-columns: 1fr; } }
 .player-contract-details dt {
   color: var(--text-muted);
 }
@@ -1954,7 +1984,7 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
   flex-wrap: wrap;
 }
 
-#modal-club-details[hidden] { display: none; }
+#modal-club-details[hidden], #modal-best-role[hidden] { display: none; }
 #modal-club-details > span { overflow-wrap: anywhere; }
 #modal-club-details > span:not([hidden]) + span:not([hidden]) {
   border-inline-start: 1px solid var(--border-color);
@@ -2056,7 +2086,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .formation-needs { margin-top: 12px; }
 .formation-needs-list { margin-top: 6px; font-size: .85rem; }
 .formation-needs-list ul { list-style: none; margin: 0; padding: 0; }
-.formation-needs-list li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--border-color); }
+.formation-needs-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--border-color); }
+.formation-needs-list li > span { flex: 1 1 9rem; }
 .formation-needs-list button { flex: 0 0 auto; }
 .formation-needs-list button[aria-pressed="true"] { border-color: var(--accent-primary); }
 .formation-lineup-scroll { overflow-x: auto; }
