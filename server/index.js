@@ -33,7 +33,7 @@ const runningBuild = getLocalCommit().then(commit => ({
   commit: commit === 'local' ? null : commit.slice(0, 7)
 }));
 const { stageUpdate, stageSetup, removeStage, startUpdateWorker } = require('./zipInstaller');
-const { filterStaff, summarizeClubStaff, planStaffContracts, getStaffDetail, getReputationLabel, STAFF_SKILL_GROUPS, TRAINING_LABELS } = require('./staffEngine');
+const { filterStaff, summarizeClubStaff, planStaffContracts, getStaffDetail, getReputationLabel, STAFF_SKILL_GROUPS, STAFF_ROLE_KEYS, TRAINING_LABELS } = require('./staffEngine');
 const { analyzeSquad } = require('./squadAnalysis');
 const { findReplacements } = require('./replacementEngine');
 const { projectAttributesAtPA } = require('./paProjection');
@@ -370,7 +370,7 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       const invalid = error instanceof TypeError || error instanceof SyntaxError;
       if (isFormation && error instanceof RangeError) {
-        return sendJson(res, 409, { error: 'บันทึกได้สูงสุด 3 แผน ลบแผนเดิมก่อนเพิ่มแผนใหม่' });
+        return sendJson(res, 409, { error: 'บันทึกได้สูงสุด 5 แผน ลบแผนเดิมก่อนเพิ่มแผนใหม่' });
       }
       if (isFormation && invalid) return sendJson(res, 400, { error: 'ชื่อแผน ตำแหน่ง หรือบทบาทไม่ถูกต้อง' });
       return sendJson(res, invalid ? 400 : 500, { error: `อ่านหรือบันทึก ${feature} ไม่สำเร็จ` });
@@ -1032,7 +1032,7 @@ const server = http.createServer(async (req, res) => {
 
   // Staff List Endpoint
   if (pathname === '/api/staff/filter-options') {
-    return sendJson(res, 200, { skills: STAFF_SKILL_GROUPS, training: TRAINING_LABELS });
+    return sendJson(res, 200, { skills: STAFF_SKILL_GROUPS, training: TRAINING_LABELS, roleKeys: STAFF_ROLE_KEYS });
   }
   if (pathname === '/api/staff') {
     const dump = getOrLoadDump();

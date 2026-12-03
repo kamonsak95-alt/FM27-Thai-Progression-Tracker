@@ -2,6 +2,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { analyzeSquad } = require('../server/squadAnalysis');
 
+test('ranks scanned league first teams by mean valid CA with shared ranks', () => {
+  const players = [
+    ['Home', 0, 150], ['Home', 0, 110], ['Home', 1, 200],
+    ['Equal', 0, 130], ['Leader', 0, 140], ['Leader', 0, 0],
+    ['Lower', 0, 100], ['Incomplete', 0, 0], ['Youth only', 1, 200],
+    ['Other league', 0, 200, 'League B'], ['Other league', 10, 150],
+    ['Other league', 0, 150, 'League A', 'Home']
+  ].map(([club, teamType, ca, div = 'League A', ownerClub], index) => ({ id: index + 1, club, teamType, ca, div, ownerClub }));
+  const result = analyzeSquad({ meta: { myClub: 'Home' }, players }).leagueCA;
+  assert.equal(result.division, 'League A');
+  assert.equal(result.observedClubs, 5);
+  assert.deepEqual(result.unrankedClubs, ['Incomplete']);
+  assert.deepEqual(result.teams.map(({ club, rank, average, count }) => [club, rank, average, count]), [
+    ['Leader', 1, 140, 1], ['Equal', 2, 130, 1], ['Home', 2, 130, 2], ['Lower', 4, 100, 1]
+  ]);
+  assert.equal(analyzeSquad({ meta: { myClub: 'Youth only' }, players }).leagueCA, null);
+});
+
 test('loan overview includes only players owned by the managed club and compares prior CA', () => {
   const players = [
     { id: 1, club: 'Our club', teamType: 0, ca: 120 },

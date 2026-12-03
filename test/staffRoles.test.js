@@ -1,7 +1,53 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeStaff, filterStaff, getStaffDetail, planStaffContracts } = require('../server/staffEngine');
+const { normalizeStaff, filterStaff, getStaffDetail, planStaffContracts, calculateCoachingRating } = require('../server/staffEngine');
 const strong = { Fysiotherapie: 20, Sportwetenschap: 20, Standaardsituaties: 20, Aanvallen: 20, Tactisch: 20, Technisch: 20, Vastberadenheid: 20, Motiveren: 20 };
+
+test('staff profiles and role search use the same FM27 highlighted attributes', () => {
+  const scout = { id: 70, name: 'Scout A', job: 'Scout', club: 'City',
+    staffAttrs: { Aanpassingsvermogen: 8, Oordeel_vermogen: 18, Oordeel_potentie: 19 } };
+  const incomplete = { ...scout, id: 71, name: 'Scout B', staffAttrs: { Oordeel_vermogen: 20, Oordeel_potentie: 20 } };
+  const pool = [incomplete, scout];
+  const detail = getStaffDetail(pool, 70);
+  assert.equal(detail.roleAnalysis.length, 16);
+  assert.deepEqual(detail.roleAnalysis.find(role => role.id === 'scout'), {
+    id: 'scout', label: 'แมวมอง', keys: ['Aanpassingsvermogen', 'Oordeel_vermogen', 'Oordeel_potentie'], score: 15
+  });
+  assert.deepEqual(filterStaff(pool, { role: 'scout', sort: 'roleSkill', order: 'desc' }).staff
+    .map(({ id, roleScore }) => [id, roleScore]), [[70, 15], [71, null]]);
+  const displayedKeys = new Set(Object.values(detail.attrGroups).flat().map(attr => attr.key));
+  assert.ok(detail.roleAnalysis.every(role => role.keys.every(key => displayedKeys.has(key))));
+});
+
+test('profiles use the calibrated fitness and outfield estimates', () => {
+  const staff = { staffAttrs: { Fitheid: 18, Aanvallen: 14, Tactisch: 14, Vastberadenheid: 14, Motiveren: 14 } };
+  assert.equal(calculateCoachingRating(staff).stars, 4);
+  const { trainingStars } = calculateCoachingRating(staff, true);
+  assert.equal(trainingStars.fitness, 4);
+  assert.equal(trainingStars.attTac, 3.5);
+  assert.equal(calculateCoachingRating({ staffAttrs: { ...staff.staffAttrs, Fitheid: 0 } }, true).trainingStars.fitness, null);
+});
+
+test('goalkeeping and set pieces use the FM27 skills and omit incomplete estimates', () => {
+  const staffAttrs = { KV_distributie: 17, KV_reflexen: 17, KV_vangen: 1, Vastberadenheid: 15, Motiveren: 17, Standaardsituaties: 15, Tactische_kennis: 17 };
+  const rating = calculateCoachingRating({ staffAttrs }, true).trainingStars;
+  assert.equal(Object.keys(rating).length, 9);
+  assert.equal(rating.goalkeeping, 4.5);
+  assert.equal(rating.setPieces, 4.5);
+  assert.equal(calculateCoachingRating({ staffAttrs: { ...staffAttrs, KV_distributie: 0 } }, true).trainingStars.goalkeeping, null);
+  assert.equal(calculateCoachingRating({ staffAttrs: { ...staffAttrs, Tactische_kennis: 0 } }, true).trainingStars.setPieces, null);
+});
+
+test('staff profile estimates training by available attributes without changing current duties', () => {
+  const scout = { id: 1, name: 'Scout', job: 'Scout', club: 'A', staffAttrs: strong };
+  const detail = getStaffDetail([scout], 1);
+  assert.equal(detail.roleCategory, 'recruitment');
+  assert.equal(detail.coachStars, null);
+  assert.equal(detail.trainingStars.attTac, 5);
+  assert.equal(detail.trainingStars.fitness, null);
+  const incomplete = { ...scout, staffAttrs: { ...strong, Motiveren: 0 } };
+  assert.equal(getStaffDetail([incomplete], 1).trainingStars.attTac, null);
+});
 
 test('staff contract plans keep current duties, include both horizons and count unknown dates', () => {
   const staff = [

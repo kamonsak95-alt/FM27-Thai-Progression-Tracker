@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { formationPresets } = require('../server/formationPresetStore');
 
-test('saves, updates and deletes up to three validated formation presets', t => {
+test('saves, updates and deletes up to five validated formation presets', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm27-formation-test-'));
   const previousFile = process.env.FM27_HISTORY_FILE;
   process.env.FM27_HISTORY_FILE = path.join(dir, 'history.json');
@@ -28,12 +28,14 @@ test('saves, updates and deletes up to three validated formation presets', t => 
   assert.deepEqual(save('แผนหลัก'), [{ name: 'แผนหลัก', positions, roles }]);
   save('แผนสำรอง');
   save('เกมยุโรป');
-  assert.throws(() => save('แผนที่สี่'), RangeError);
+  save('แผนที่สี่');
+  save('แผนที่ห้า');
+  assert.throws(() => save('แผนที่หก'), RangeError);
   const updated = save('แผนหลัก', { roles: [...roles.slice(0, -1), 'Poacher'] });
-  assert.equal(updated.length, 3);
+  assert.equal(updated.length, 5);
   assert.equal(updated[0].roles[10], 'Poacher');
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), updated);
   assert.deepEqual(formationPresets({ action: 'delete', name: 'แผนสำรอง' }).map(preset => preset.name),
-    ['แผนหลัก', 'เกมยุโรป']);
-  assert.equal(save('แผนที่สี่').length, 3);
+    ['แผนหลัก', 'เกมยุโรป', 'แผนที่สี่', 'แผนที่ห้า']);
+  assert.equal(save('แผนที่หก').length, 5);
 });

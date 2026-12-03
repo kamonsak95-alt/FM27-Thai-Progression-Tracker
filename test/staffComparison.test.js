@@ -12,13 +12,14 @@ test('staff comparison aligns skills by name and retains missing values', () => 
   assert.equal(rows.find(row => row.label === 'สโมสร').b, 'ว่างงาน');
 });
 
-test('staff comparison includes discipline stars only for two coaches', () => {
+test('staff comparison shows training estimates for either role when available', () => {
   const buildRows = require('../public/staff-comparison');
   const coach = { roleCategory: 'coaching', trainingStars: { strength: 4.5, attacking: 5 }, trainingLabels: { strength: 'ความแข็งแรง' } };
   const rows = buildRows(coach, { ...coach, trainingStars: { strength: 3 } });
   assert.deepEqual(rows.find(row => row.label === 'ความแข็งแรง'), { label: 'ความแข็งแรง', a: 4.5, b: 3, highlight: true, stars: true });
   assert.equal(rows.some(row => row.label === 'attacking'), false);
-  assert.equal(buildRows(coach, { roleCategory: 'medical' }).some(row => row.stars), false);
+  assert.deepEqual(buildRows(coach, { roleCategory: 'medical' }).find(row => row.stars),
+    { label: 'ความแข็งแรง', a: 4.5, b: null, highlight: true, stars: true });
 });
 
 test('medical and recruitment comparisons put relevant skills first', () => {

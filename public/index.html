@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg?v=blue-ball">
   <link rel="apple-touch-icon" href="icon.svg?v=blue-ball">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap-grid.min.css">
-  <link rel="stylesheet" href="style.css?v=1.0.52">
+  <link rel="stylesheet" href="style.css?v=1.0.53">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -63,6 +63,10 @@
               <option value="week">ต่อสัปดาห์</option><option value="month">ต่อเดือน</option><option value="year">ต่อปี</option>
             </select>
           </div>
+          <button type="button" id="btn-theme-christmas" class="btn btn-secondary btn-sm theme-toggle-btn" aria-pressed="false" title="เปิดหรือปิดธีมคริสต์มาส">
+            <svg class="theme-toggle-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07M12 6l-2-2m2 2 2-2M12 18l-2 2m2-2 2 2M6 12l-2-2m2 2-2 2M18 12l-2-2m-2 2 2 2"/></svg>
+            <span>คริสต์มาส</span>
+          </button>
           <div class="header-scan-action">
             <button id="btn-scan" class="btn btn-primary" aria-describedby="new-save-notice"
               title="โหลดข้อมูลล่าสุดจากเกม FM27 ที่กำลังเปิดอยู่ (ตรวจจับเซฟอัตโนมัติ)">
@@ -809,7 +813,7 @@
               <button type="button" id="btn-compare-player" class="btn-copy-name">เปรียบเทียบ</button>
               <button type="button" id="btn-player-replacement" class="btn-copy-name">หาตัวตายตัวแทน</button>
               <button type="button" id="btn-copy-player-name" class="btn-copy-name" title="คัดลอกชื่อนักเตะเพื่อนำไปค้นหาในเกม FM27">
-                <span class="copy-icon">📋</span>
+                <span class="copy-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></span>
                 <span class="copy-label">คัดลอกชื่อ</span>
               </button>
               <span id="modal-player-id" class="modal-player-id" hidden></span>
@@ -898,6 +902,11 @@
           </div>
           <p id="modal-attribute-baseline" class="attribute-baseline text-muted text-sm" aria-live="polite"></p>
           <p id="modal-attribute-projection-key" class="attribute-projection-key text-sm" hidden>ปัจจุบัน → ประมาณการ</p>
+          <p id="modal-attribute-role-legend" class="attribute-role-legend text-sm" hidden>
+            <strong id="modal-attribute-role-name"></strong>
+            <span data-role-highlight="key">Key</span>
+            <span data-role-highlight="preferred">ค่าที่ต้องการ</span>
+          </p>
           <div class="attributes-grid" id="modal-attrs-grid">
             <!-- Technical, Mental, Physical, Goalkeeping columns -->
           </div>
@@ -906,9 +915,15 @@
         <!-- Hidden & Personality Stats -->
         <details class="modal-section hidden-stats" id="modal-hidden-stats">
           <summary class="hidden-stats-summary">ลักษณะนิสัยและสถิติแฝง (Personality &amp; Hidden)<span class="hidden-stats-notice">มีข้อมูลที่อาจเปิดเผยความสามารถแฝง กดเพื่อแสดงหรือซ่อน</span></summary>
-          <p class="hidden-stats-legend text-muted text-sm">เขียว = เป็นผลดี · สีปกติ = ค่ากลางหรือมีข้อแลกเปลี่ยน · ส้ม = ควรระวัง</p>
-          <div class="personality-grid" id="modal-personality-grid">
-            <!-- Ambition, Professionalism, etc. -->
+          <div class="player-hidden-groups">
+            <section aria-labelledby="player-hidden-attributes-title">
+              <h4 id="player-hidden-attributes-title">ค่าพลังแฝง</h4>
+              <div class="personality-grid" id="modal-hidden-grid"></div>
+            </section>
+            <section aria-labelledby="player-personality-title">
+              <h4 id="player-personality-title">บุคลิก</h4>
+              <div class="personality-grid" id="modal-personality-grid"></div>
+            </section>
           </div>
         </details>
       </div>
@@ -988,18 +1003,18 @@
           </div>
           <div class="modal-submeta">
             <span id="staff-modal-role" class="badge badge-pos">Coach</span>
-            <span id="staff-modal-club" class="text-muted">Club Name</span>
+            <span id="staff-modal-club" class="text-muted">Club Name</span> &bull;
             <span id="staff-modal-nat" class="text-muted">Nationality</span>
           </div>
           <div class="modal-submeta player-personal-meta">
             <span id="staff-modal-age" class="text-muted">45 ปี</span>
           </div>
           <div class="player-profile-actions">
+            <button type="button" id="btn-compare-staff" class="btn-copy-name" disabled>เปรียบเทียบ</button>
             <button type="button" id="btn-copy-staff-name" class="btn-copy-name" title="คัดลอกชื่อทีมงานเพื่อนำไปค้นหาในเกม FM27">
-              <span class="copy-icon">📋</span>
+              <span class="copy-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></span>
               <span class="copy-label">คัดลอกชื่อ</span>
             </button>
-            <button type="button" id="btn-compare-staff" class="btn-copy-name" disabled>เปรียบเทียบ</button>
             <span id="staff-modal-id" class="modal-player-id" hidden></span>
           </div>
         </div>
@@ -1014,17 +1029,32 @@
 
       </div>
       <div class="modal-body player-modal-details" tabindex="0" role="region" aria-label="สัญญาและทักษะทีมงาน">
+        <section class="modal-section profile-role-review" id="staff-role-review" aria-labelledby="staff-role-review-title" hidden>
+          <div class="profile-role-header">
+            <h3 class="section-title" id="staff-role-review-title">จุดเด่นและจุดที่ควรดู</h3>
+            <select id="staff-profile-role" class="form-select form-select-sm" aria-label="เลือกบทบาททีมงานสำหรับประเมิน"></select>
+          </div>
+          <p id="staff-role-score" class="text-muted text-xs" role="status"></p>
+          <div class="profile-role-findings" aria-live="polite">
+            <div><h4 title="ทักษะที่เกี่ยวกับบทบาทและอยู่ในช่วง 15–20">จุดเด่น</h4><ul id="staff-role-strengths"></ul></div>
+            <div><h4 title="ทักษะที่เกี่ยวกับบทบาทและอยู่ในช่วง 1–9">จุดที่ควรดู</h4><ul id="staff-role-concerns"></ul></div>
+          </div>
+        </section>
         <section class="modal-section" id="staff-contract-section" hidden>
           <h3 class="section-title">สัญญาและการจ้างงาน</h3>
           <dl class="player-contract-details" id="staff-contract-details"></dl>
         </section>
         <section class="modal-section" id="staff-training-section" hidden>
-          <h3 class="section-title">ดาวฝึกซ้อม</h3>
+          <h3 class="section-title">ดาวฝึกซ้อมโดยประมาณ</h3>
           <p id="staff-training-best" class="text-muted"></p>
           <dl class="staff-training-ratings" id="staff-training-ratings"></dl>
         </section>
         <section class="modal-section">
           <h3 class="section-title">ทักษะทีมงาน</h3>
+          <p id="staff-attribute-role-legend" class="attribute-role-legend text-sm" hidden>
+            <strong id="staff-attribute-role-name"></strong>
+            <span data-role-highlight="key">Key</span>
+          </p>
         <div class="staff-attrs-container" id="staff-modal-attrs-container">
           <!-- Filled dynamically -->
         </div>
@@ -1033,7 +1063,6 @@
         <!-- Hidden & Personality Stats -->
         <details class="modal-section hidden-stats" id="staff-modal-hidden-stats">
           <summary class="hidden-stats-summary">ลักษณะนิสัยและสถิติแฝง (Personality &amp; Hidden)<span class="hidden-stats-notice">มีข้อมูลที่อาจเปิดเผยความสามารถแฝง กดเพื่อแสดงหรือซ่อน</span></summary>
-          <p class="hidden-stats-legend text-muted text-sm">เขียว = เป็นผลดี · สีปกติ = ค่ากลางหรือมีข้อแลกเปลี่ยน · ส้ม = ควรระวัง</p>
           <div class="personality-grid" id="staff-modal-personality-grid">
             <!-- Ambition, Loyalty, etc. -->
           </div>
@@ -1130,7 +1159,7 @@
   <script src="feedback.js?v=1.0.33"></script>
   <script src="shortlist.js?v=1.0.13"></script>
   <script src="nationality-flags.js"></script>
-  <script src="staff-comparison.js?v=1.0.34"></script>
+  <script src="staff-comparison.js?v=1.0.53"></script>
   <script src="player-roles.js?v=1.0.51-role-review"></script>
   <dialog id="manager-confirmation" class="feedback-dialog" aria-labelledby="manager-confirmation-title">
     <form id="manager-confirmation-form">
@@ -1169,7 +1198,7 @@
     </form>
   </dialog>
   <script src="squad-formation.js?v=1.0.51-role-review"></script>
-  <script src="app.js?v=1.0.52"></script>
+  <script src="app.js?v=1.0.53"></script>
   <script src="replacement.js?v=1.0.52"></script>
 </body>
 </html>

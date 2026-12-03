@@ -710,8 +710,11 @@ function getStaffExtraFilters() {
   const skills = new Map(Object.values(staffOptions?.skills ?? {}).flat());
   for (const [key, minimum] of staffSkills) {
     params.append('skill', `${key}:${minimum}`);
-    labels.push(`${skills.get(key)} ≥ ${minimum}`);
+    const label = (skills.get(key) || key).split(' (')[0];
+    labels.push(`${label} ≥ ${minimum}`);
   }
+  const staffSkillsBtn = document.getElementById('open-staff-skills');
+  if (staffSkillsBtn) staffSkillsBtn.textContent = staffSkills.size ? `ทักษะทีมงาน (${staffSkills.size})` : 'ทักษะทีมงาน';
   if (stateStaff.q.trim()) labels.unshift(`ค้นหา “${stateStaff.q.trim()}”`);
   if (stateStaff.preset !== 'all') {
     const preset = document.querySelector(`[data-staff-preset="${CSS.escape(stateStaff.preset)}"]`);
@@ -999,7 +1002,7 @@ function initEventListeners() {
     el.filterStaffStatus.value = stateStaff.status;
     el.filterStaffRep.value = stateStaff.rep;
     staffPreferredRole.checked = saved.preferredRole === true;
-    staffTraining.value = saved.training;
+    staffTraining.value = ['gkHandling', 'gkShotStop'].includes(saved.training) ? 'goalkeeping' : saved.training;
     staffTrainingStars.value = saved.stars;
     setMoneyFilterValue(staffWage, String(saved.wage ?? ''));
     staffSkills = new Map(saved.skills);
@@ -1032,6 +1035,21 @@ function initEventListeners() {
   };
   narrowHeader.addEventListener('change', placeResponsiveControls);
   placeResponsiveControls();
+  const christmasThemeBtn = document.getElementById('btn-theme-christmas');
+  if (christmasThemeBtn) {
+    const applyTheme = enabled => {
+      if (enabled) document.documentElement.dataset.theme = 'christmas';
+      else delete document.documentElement.dataset.theme;
+      christmasThemeBtn.setAttribute('aria-pressed', String(enabled));
+      try { localStorage.setItem('fm27_theme', enabled ? 'christmas' : ''); } catch {}
+    };
+    let savedTheme = '';
+    try { savedTheme = localStorage.getItem('fm27_theme') || ''; } catch {}
+    applyTheme(savedTheme === 'christmas');
+    christmasThemeBtn.addEventListener('click', () => {
+      applyTheme(document.documentElement.dataset.theme !== 'christmas');
+    });
+  }
   for (const modal of [el.modal, el.staffModal]) modal.addEventListener('keydown', event => {
     if (event.key !== 'Tab') return;
     const controls = [...modal.querySelectorAll('button, a[href], select, input, summary, [tabindex]')]
@@ -1655,7 +1673,7 @@ function initEventListeners() {
 
   // Staff Dropdowns (Role, Status, Reputation)
   if (el.filterStaffRole) {
-    el.filterStaffRole.addEventListener('change', (e) => {
+    el.filterStaffRole.addEventListener('change', async (e) => {
       const val = e.target.value;
       if (val.startsWith('cat:')) {
         stateStaff.category = val.replace('cat:', '');
@@ -1667,6 +1685,20 @@ function initEventListeners() {
         stateStaff.category = 'all';
         stateStaff.role = val;
       }
+      if (stateStaff.role !== 'all') {
+        try {
+          await loadStaffOptions();
+          const keys = staffOptions?.roleKeys?.[stateStaff.role] ?? [];
+          staffSkills = new Map(keys.map(key => [key, 15]));
+        } catch {
+          staffSkills.clear();
+        }
+      } else {
+        staffSkills.clear();
+      }
+      stateStaff.sort = stateStaff.role === 'all' ? 'ca' : 'roleSkill';
+      stateStaff.order = 'desc';
+      updateStaffSortHeaders();
       stateStaff.page = 1;
       loadStaff();
     });
@@ -1830,6 +1862,8 @@ function updatePlayerFilterSummary() {
   const summary = document.getElementById('player-filter-summary');
   summary.hidden = !labels.length;
   document.getElementById('clear-player-filters').disabled = !canReset;
+  const attrBtn = document.getElementById('open-attribute-filters');
+  if (attrBtn) attrBtn.textContent = attributeFilters.size ? `Attributes (${attributeFilters.size})` : 'Attributes';
   document.getElementById('player-filter-values').replaceChildren(...labels.map(label => {
     const chip = document.createElement('span');
     chip.textContent = label;
@@ -1932,7 +1966,7 @@ async function loadSquadAnalysis() {
       ${['ขุมกำลังตามตำแหน่ง', 'สัญญา', 'ปล่อยยืม', 'ดาวรุ่ง', 'ทีมงาน', 'ความพร้อมตามแผน'].map((label, index) =>
         `<button type="button" class="btn btn-secondary btn-sm" aria-pressed="${index === 0}" aria-controls="squad-view-${index}">${label}</button>`).join('')}
       </nav>
-      <div id="squad-view-0"><div class="squad-priority">
+      <div id="squad-view-0">${renderLeagueCA(data.leagueCA, data.club)}<div class="squad-priority">
         <strong>${shortPositions.length ? 'ตำแหน่งที่มีผู้เล่นน้อยกว่าจำนวนแนะนำ' : priority ? 'ตำแหน่งที่ควรดู · ' + priority.label : 'มีตัวเลือกเพียงพอทุกตำแหน่ง'}</strong>
         <span>${shortPositions.length ? shortPositions.map(slot =>
           `${slot.label} มี ${slot.count} คน · แนะนำ ${slot.target} คน`).join(' / ') : priority ? statuses[priority.status] : ''}</span></div>
@@ -2073,8 +2107,8 @@ function initFormationView(view, { formationPlayers, hasSquadTypes }) {
 
   function renderPlanControls() {
     const name = planName.value.trim();
-    const full = savedPlans.size >= 3 && !savedPlans.has(name);
-    view.querySelector('#formation-plan-count').textContent = planReady ? `(${savedPlans.size}/3)` : '';
+    const full = savedPlans.size >= 5 && !savedPlans.has(name);
+    view.querySelector('#formation-plan-count').textContent = planReady ? `(${savedPlans.size}/5)` : '';
     savePlan.disabled = !planReady || savingPlan || !name || full;
     deletePlan.disabled = !planReady || savingPlan || !formationPreset.startsWith(savedPrefix);
     deletePlan.hidden = !formationPreset.startsWith(savedPrefix);
@@ -2378,6 +2412,28 @@ function initSquadTableSort(view, rows, renderRows) {
   });
 }
 
+function renderLeagueCA(league, club) {
+  if (!league) {
+    return '<p class="squad-priority text-muted">CA เฉลี่ยชุดใหญ่ · ข้อมูลชุดใหญ่ในลีกยังไม่พอจัดอันดับ</p>';
+  }
+  const own = league.teams.find(team => team.club === club);
+  const rank = own && league.teams.length > 1 ? `อันดับ ${own.rank} จาก ${league.teams.length} ทีม` : 'ข้อมูลยังไม่พอเทียบอันดับ';
+  const rows = [...league.teams, ...league.unrankedClubs.map(club => ({ club }))];
+  return `<details class="league-ca-card">
+    <summary>
+      <span><strong>CA เฉลี่ยชุดใหญ่</strong><small>${escapeHtml(league.division)}</small></span>
+      <span><strong>${own?.average.toFixed(2) ?? '–'}</strong><small>${rank}</small></span>
+    </summary>
+    <div class="league-ca-body">
+    <p class="text-muted">จัดอันดับได้ ${league.teams.length} จาก ${league.observedClubs} สโมสรที่พบในการสแกน · ใช้ CA ของนักเตะชุดใหญ่</p>
+    <div class="table-wrapper"><table class="data-table" aria-label="อันดับ CA เฉลี่ยชุดใหญ่ในลีก">
+      <thead><tr><th scope="col">อันดับ</th><th scope="col">สโมสร</th><th scope="col">CA เฉลี่ย</th><th scope="col">นักเตะที่ใช้คำนวณ</th></tr></thead>
+      <tbody>${rows.map(team => `<tr${team.club === club ? ' class="league-ca-own"' : ''}><td>${team.rank ?? '–'}</td>
+        <th scope="row">${escapeHtml(team.club)}${team.club === club ? ' · ทีมเรา' : ''}</th>
+        <td>${team.average?.toFixed(2) ?? 'ข้อมูลไม่พอ'}</td><td>${team.count ?? '–'}</td></tr>`).join('')}</tbody>
+    </table></div></div></details>`;
+}
+
 function renderSquadLoans(players, comparisonDate) {
   return `<section class="squad-prospects" aria-labelledby="squad-loans-title">
     <h3 id="squad-loans-title">นักเตะปล่อยยืมและแผนกลับทีม</h3>
@@ -2530,6 +2586,8 @@ function syncStaffRanges() {
 }
 
 function updateStaffSortHeaders() {
+  document.querySelector('[data-staff-sort="roleSkill"] button').textContent =
+    stateStaff.role === 'all' ? 'ทักษะหลัก / ดาว' : 'คะแนนบทบาท';
   document.querySelectorAll('th[data-staff-sort]').forEach(th => {
     const active = th.dataset.staffSort === stateStaff.sort;
     th.classList.toggle('active-sort', active);
@@ -3008,6 +3066,24 @@ function closePlayerModal() {
   playerProfileOpener = null;
 }
 
+function updatePlayerAttributeHighlights() {
+  const role = document.getElementById('modal-summary-role').value;
+  const highlights = playerRoles.highlights(role);
+  const key = new Set(highlights?.key);
+  const preferred = new Set(highlights?.preferred);
+  const legend = document.getElementById('modal-attribute-role-legend');
+  legend.hidden = !highlights;
+  document.getElementById('modal-attribute-role-name').textContent = role;
+  for (const row of document.querySelectorAll('#modal-attrs-grid [data-attribute]')) {
+    const attribute = row.dataset.attribute;
+    const level = key.has(attribute) ? 'key' : preferred.has(attribute) ? 'preferred' : '';
+    if (level) row.dataset.roleHighlight = level;
+    else delete row.dataset.roleHighlight;
+    const description = level === 'key' ? 'Key' : level === 'preferred' ? 'ค่าที่ต้องการ' : '';
+    row.title = [PLAYER_ATTRIBUTE_THAI[attribute] ?? attribute, description].filter(Boolean).join(' · ');
+  }
+}
+
 function renderProfileRoleReview(player, naturalPositions, selectedRole, selectedPosition) {
   const section = document.getElementById('modal-role-review');
   const select = document.getElementById('modal-summary-role');
@@ -3049,6 +3125,7 @@ function renderProfileRoleReview(player, naturalPositions, selectedRole, selecte
       entries.length ? 'ไม่พบค่าพลังตั้งแต่ 15 ขึ้นไป' : 'ไม่มีข้อมูลค่าพลังสำหรับบทบาทนี้');
     renderList(concerns, entries.filter(({ value }) => value <= 9).sort((a, b) => a.value - b.value),
       entries.length ? 'ไม่พบค่าพลังต่ำกว่า 10' : 'ไม่มีข้อมูลค่าพลังสำหรับบทบาทนี้');
+    updatePlayerAttributeHighlights();
   }
   select.onchange = update;
   update();
@@ -3075,9 +3152,11 @@ async function openPlayerModal(id, expectedRef, expectedScanId, selectedRole, se
     setShortlistStar(star, readShortlist(refCode).includes(Number(player.id)));
 
     currentPlayerName = (typeof player.fullName === 'string' && player.fullName.trim()) || player.name;
+const COPY_NAME_BUTTON_HTML = '<span class="copy-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></span> <span class="copy-label">คัดลอกชื่อ</span>';
+
     if (el.btnCopyPlayerName) {
       el.btnCopyPlayerName.classList.remove('copied');
-      el.btnCopyPlayerName.innerHTML = `<span class="copy-icon">📋</span> <span class="copy-label">คัดลอกชื่อ</span>`;
+      el.btnCopyPlayerName.innerHTML = COPY_NAME_BUTTON_HTML;
     }
 
     document.getElementById('modal-name').textContent = player.name;
@@ -3210,7 +3289,7 @@ async function openPlayerModal(id, expectedRef, expectedScanId, selectedRole, se
               change = `<span class="attribute-change" data-direction="${direction}" role="img" aria-label="${description}" title="${description}">${arrow}</span>`;
             }
             return `
-              <div class="attr-row" title="${PLAYER_ATTRIBUTE_THAI[attr]}">
+              <div class="attr-row" data-attribute="${attr}">
                 <span class="attr-name">${profileAttributeLabel(attr)}</span>
                 <span class="attribute-result">${baseline}<span class="attr-val ${colorClass}">${val}</span>${change}</span>
               </div>
@@ -3230,6 +3309,7 @@ async function openPlayerModal(id, expectedRef, expectedScanId, selectedRole, se
         return `<div class="profile-attribute-column">${cards}</div>`;
       }).join('');
       if (goalkeepingOpen) attrsGrid.querySelector('.player-goalkeeping').open = true;
+      updatePlayerAttributeHighlights();
     };
     attrsGrid.replaceChildren();
     mode.value = 'previous';
@@ -3265,7 +3345,13 @@ async function openPlayerModal(id, expectedRef, expectedScanId, selectedRole, se
     const hiddenStats = Object.fromEntries(Object.keys(PLAYER_HIDDEN_ATTRIBUTES)
       .filter(key => Number.isInteger(attrs[key]) && attrs[key] >= 1 && attrs[key] <= 20)
       .map(key => [key, attrs[key]]));
-    pGrid.innerHTML = renderPersonalityGrid({ ...personalityStats, ...hiddenStats });
+    for (const key of ['leftFoot', 'rightFoot']) {
+      const score = player[key];
+      if (Number.isInteger(score) && score >= 1 && score <= 20) hiddenStats[key] = score;
+    }
+    pGrid.innerHTML = renderPersonalityGrid(personalityStats);
+    document.getElementById('modal-hidden-grid').innerHTML = renderPersonalityGrid(hiddenStats) ||
+      '<p class="text-muted">ไม่มีข้อมูลค่าพลังแฝง</p>';
 
     if (el.modal.style.display === 'none') playerProfileOpener = opener;
     const details = el.modal.querySelector('.player-modal-details');
@@ -3316,7 +3402,7 @@ function openPlayerComparison(player, refCode, scanId) {
   document.getElementById('compare-title').textContent = 'เปรียบเทียบนักเตะ';
   compareSearch.placeholder = 'พิมพ์ชื่อนักเตะ';
   document.getElementById('compare-club-filter').hidden = true;
-  document.getElementById('compare-legend').hidden = true;
+  document.getElementById('compare-legend').hidden = false;
   document.getElementById('compare-first').textContent = `เทียบกับ ${player.name}`;
   compareDialog.showModal();
   showComparisonPicker();
@@ -3414,7 +3500,11 @@ function renderPlayerComparison(left, right) {
   document.getElementById('compare-right').textContent = right.name;
   const row = (label, a, b, highlight = false, format = String) => {
     const comparable = highlight && Number.isFinite(a) && Number.isFinite(b);
-    const cell = (value, wins) => `<td${wins ? ' class="compare-higher" aria-label="' + escapeHtml(format(value)) + ' สูงกว่า"' : ''}>${value == null || value === '' ? '—' : escapeHtml(format(value))}</td>`;
+    const difference = comparable ? Math.abs(a - b) : 0;
+    const cell = (value, wins) => {
+      const delta = wins && difference > 0 ? `<small class="compare-difference">+${difference}</small>` : '';
+      return `<td${wins ? ' class="compare-higher" aria-label="' + escapeHtml(format(value)) + ' สูงกว่า"' : ''}>${value == null || value === '' ? '—' : escapeHtml(format(value))}${delta}</td>`;
+    };
     const tooltip = PLAYER_ATTRIBUTE_THAI[label] ? ` title="${PLAYER_ATTRIBUTE_THAI[label]}"` : '';
     return `<tr${tooltip}>${cell(a, comparable && a > b)}<th scope="row">${escapeHtml(label)}</th>${cell(b, comparable && b > a)}</tr>`;
   };
@@ -3690,7 +3780,7 @@ function copyToClipboard(text, btnEl) {
   const onSuccess = () => {
     if (btnEl) {
       btnEl.classList.add('copied');
-      btnEl.innerHTML = `<span class="copy-icon">✓</span> <span class="copy-label">คัดลอกแล้ว!</span>`;
+      btnEl.innerHTML = `<span class="copy-icon" aria-hidden="true">✓</span> <span class="copy-label">คัดลอกแล้ว</span>`;
       setTimeout(() => {
         btnEl.classList.remove('copied');
         btnEl.innerHTML = originalHtml;
@@ -4095,7 +4185,10 @@ function renderStaffTable(staffList) {
     const isMedical = s.roleCategory === 'medical' || s.roleId === 'physio' || s.roleId === 'sports_scientist' || stateStaff.preset === 'god_physio' || stateStaff.role === 'physio';
     const isHoyd = s.roleId === 'hoyd' || stateStaff.preset === 'hoyd' || stateStaff.role === 'hoyd';
 
-    if (isScout) {
+    if (Object.hasOwn(s, 'roleScore')) {
+      skillHtml = Number.isFinite(s.roleScore) ? `<strong class="text-accent">${s.roleScore.toFixed(1)}/20</strong>`
+        : '<span class="text-muted">ข้อมูลไม่พอ</span>';
+    } else if (isScout) {
       skillHtml = `
         <div class="staff-mini-skills">
           <span class="skill-pill highlight" title="Judging Player Ability (ประเมินความสามารถ)">JPA: <strong>${s.keySkills?.jpa || 0}</strong></span>
@@ -4118,7 +4211,7 @@ function renderStaffTable(staffList) {
       `;
     } else if (s.roleCategory === 'coaching') {
       skillHtml = `
-        <div class="staff-stars" title="คะแนนฝึกสอนคำนวณตามสูตร FM: ${s.coachStarsFormatted} ดาว">
+        <div class="staff-stars" title="ดาวฝึกซ้อมโดยประมาณ: ${s.coachStarsFormatted} ดาว">
           <span class="stars-gold" aria-hidden="true">★</span>
           <span class="stars-val">${s.coachStarsFormatted}</span>
         </div>
@@ -4197,6 +4290,8 @@ async function openStaffModal(id, opener = document.activeElement) {
   el.staffModalPersonalityGrid.innerHTML = '';
   document.getElementById('staff-contract-section').hidden = true;
   document.getElementById('staff-training-section').hidden = true;
+  document.getElementById('staff-role-review').hidden = true;
+  document.getElementById('staff-attribute-role-legend').hidden = true;
   el.staffModal.style.display = 'flex';
   el.staffModal.classList.remove('player-profile-compact');
   const details = el.staffModal.querySelector('.player-modal-details');
@@ -4224,7 +4319,7 @@ async function openStaffModal(id, opener = document.activeElement) {
     if (el.btnCopyStaffName) {
       el.btnCopyStaffName.disabled = false;
       el.btnCopyStaffName.classList.remove('copied');
-      el.btnCopyStaffName.innerHTML = `<span class="copy-icon">📋</span> <span class="copy-label">คัดลอกชื่อ</span>`;
+      el.btnCopyStaffName.innerHTML = '<span class="copy-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></span> <span class="copy-label">คัดลอกชื่อ</span>';
     }
     el.staffModalNat.innerHTML = renderPrimaryNationality(s.nat);
     el.staffModalAge.textContent = [s.age ? `${s.age} ปี` : '', s.birthYear ? `(เกิด ${s.birthYear})` : ''].filter(Boolean).join(' ') || '–';
@@ -4265,22 +4360,17 @@ async function openStaffModal(id, opener = document.activeElement) {
     ];
     document.getElementById('staff-contract-details').innerHTML = contract.map(([label, value]) =>
       `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
-    const training = s.roleCategory === 'coaching'
-      ? Object.entries(s.trainingStars ?? {}).filter(([key]) => !['attacking', 'defending', 'possession', 'goalkeeping'].includes(key))
-      : [];
-    const best = Math.max(...training.map(([, stars]) => stars));
+    const training = Object.entries(s.trainingStars ?? {});
+    const best = Math.max(...training.map(([, stars]) => stars ?? 0));
     const trainingLabels = s.trainingLabels ?? staffOptions?.training ?? {};
     const bestNames = training.filter(([, stars]) => stars === best).map(([key]) => trainingLabels[key] ?? key);
     document.getElementById('staff-training-best').textContent =
-      bestNames.length ? `เด่นสุด · ${bestNames.join(' / ')} (★ ${best.toFixed(1)})` : '';
+      bestNames.length ? `เด่นสุด · ${bestNames.join(' / ')} (★ ${best.toFixed(1)})` : 'ข้อมูลค่าพลังยังไม่พอประเมิน';
     document.getElementById('staff-training-ratings').innerHTML = training.map(([key, stars]) =>
-      `<div class="${stars === best ? 'staff-training-best' : ''}"><dt>${escapeHtml(trainingLabels[key] ?? key)}</dt><dd>★ ${stars.toFixed(1)}</dd></div>`).join('');
+      `<div class="${stars === best ? 'staff-training-best' : ''}"><dt>${escapeHtml(trainingLabels[key] ?? key)}</dt><dd>${stars === null ? 'ข้อมูลไม่พอ' : `★ ${stars.toFixed(1)}`}</dd></div>`).join('');
     document.getElementById('staff-contract-section').hidden = false;
     document.getElementById('staff-training-section').hidden = !training.length;
-    const groups = ['coaching', 'mental', 'scouting', 'medical'];
-    const lead = { recruitment: 'scouting', medical: 'medical' }[s.roleCategory] ?? 'coaching';
-    el.staffModalAttrsContainer.innerHTML = [lead, ...groups.filter(group => group !== lead)]
-      .map(group => renderAttrColumn(staffGroupLabels[group], s.attrGroups?.[group])).join('');
+    renderStaffRoleReview(s);
 
     // Personality
     if (s.personality) {
@@ -4296,7 +4386,50 @@ async function openStaffModal(id, opener = document.activeElement) {
   }
 }
 
-function renderAttrColumn(title, attrs) {
+function renderStaffRoleReview(staff) {
+  const section = document.getElementById('staff-role-review');
+  const select = document.getElementById('staff-profile-role');
+  const scoreLabel = document.getElementById('staff-role-score');
+  const strengths = document.getElementById('staff-role-strengths');
+  const concerns = document.getElementById('staff-role-concerns');
+  const legend = document.getElementById('staff-attribute-role-legend');
+  const legendRole = document.getElementById('staff-attribute-role-name');
+  const roles = staff.roleAnalysis ?? [];
+  const defaultRole = roles.find(role => role.id === stateStaff.role) ?? roles.find(role => role.id === staff.roleId);
+  select.replaceChildren(new Option('เลือกบทบาทเพื่อประเมิน', ''), ...roles.map(role => new Option(role.label, role.id)));
+  select.value = defaultRole?.id ?? '';
+  section.hidden = !roles.length;
+  const groups = ['coaching', 'mental', 'scouting', 'medical'];
+  const lead = { recruitment: 'scouting', medical: 'medical' }[staff.roleCategory] ?? 'coaching';
+  const attributes = Object.values(staff.attrGroups ?? {}).flat();
+  function renderList(list, entries, emptyMessage) {
+    list.innerHTML = entries.length ? entries.map(item => `
+      <li title="${escapeHtml(item.nameTh)}">
+        <span>${escapeHtml(item.nameTh.split(' (')[0])} <small>Key</small></span>
+        <span class="attr-val ${attributeValueClass(item.val)}">${item.val}</span>
+      </li>`).join('') : `<li class="text-muted">${emptyMessage}</li>`;
+  }
+  function update() {
+    const role = roles.find(item => item.id === select.value);
+    const keys = new Set(role?.keys);
+    const rated = attributes.filter(item => keys.has(item.key) && item.val >= 1 && item.val <= 20);
+    scoreLabel.textContent = role
+      ? (role.score == null ? 'ข้อมูลไม่ครบสำหรับคิดคะแนนบทบาท' : `คะแนน Tracker ${role.score.toFixed(1)}/20`)
+      : 'เลือกบทบาทเพื่อประเมินจุดเด่น จุดที่ควรดู และไฮไลต์ทักษะสำคัญ';
+    renderList(strengths, rated.filter(item => item.val >= 15).sort((a, b) => b.val - a.val),
+      role ? 'ไม่พบทักษะตั้งแต่ 15 ขึ้นไป' : 'ยังไม่เลือกบทบาท');
+    renderList(concerns, rated.filter(item => item.val <= 9).sort((a, b) => a.val - b.val),
+      role ? 'ไม่พบทักษะต่ำกว่า 10' : 'ยังไม่เลือกบทบาท');
+    legend.hidden = !role;
+    legendRole.textContent = role?.label ?? '';
+    el.staffModalAttrsContainer.innerHTML = [lead, ...groups.filter(group => group !== lead)]
+      .map(group => renderAttrColumn(staffGroupLabels[group], staff.attrGroups?.[group], keys)).join('');
+  }
+  select.onchange = update;
+  update();
+}
+
+function renderAttrColumn(title, attrs, keys) {
   if (!attrs || attrs.length === 0) return '';
   return `
     <div class="attr-column">
@@ -4309,8 +4442,9 @@ function renderAttrColumn(title, attrs) {
           const valClass = attributeValueClass(val);
           const name = a.nameTh || a.name || '';
           const match = /^(.*) \(([^()]*)\)$/.exec(name);
+          const isKey = keys.has(a.key);
           return `
-            <div class="attr-row">
+            <div class="attr-row"${isKey ? ' data-role-highlight="key"' : ''} title="${escapeHtml([name, isKey ? 'Key' : ''].filter(Boolean).join(' · '))}">
               <span class="attr-name">${escapeHtml(match?.[1] ?? name)}${match ? `<span class="staff-attr-label-en">${escapeHtml(match[2])}</span>` : ''}</span>
               <span class="attr-val ${valClass}">${val > 0 ? val : '-'}</span>
             </div>
@@ -4324,17 +4458,21 @@ function renderAttrColumn(title, attrs) {
 function renderPersonalityGrid(pers) {
   if (!pers || typeof pers !== 'object') return '';
   return Object.entries(pers).map(([key, value]) => {
-    const label = PERSONALITY_MAP[key] || PLAYER_HIDDEN_ATTRIBUTES[key] || key;
+    const footLabel = { leftFoot: 'เท้าซ้าย (Left Foot)', rightFoot: 'เท้าขวา (Right Foot)' }[key];
+    const label = footLabel || PERSONALITY_MAP[key] || PLAYER_HIDDEN_ATTRIBUTES[key] || key;
     const valid = Number.isInteger(value) && value >= 1 && value <= 20;
     const lowerIsBetter = ['controversy', 'InjuryProneness', 'Dirtiness'].includes(key);
     const higherIsBetter = (key in PERSONALITY_MAP || key in PLAYER_HIDDEN_ATTRIBUTES) && key !== 'ambition' && !lowerIsBetter;
     let description = 'ไม่มีข้อมูล';
     let colorClass = 'text-muted';
     if (valid) {
-      description = key === 'ambition'
+      description = footLabel ? 'ระดับความถนัดของเท้า'
+        : key === 'ambition'
         ? 'ความทะเยอทะยานสูงอาจช่วยผลักดันความก้าวหน้า แต่ก็อาจอยากย้ายไปสโมสรที่ใหญ่กว่า'
         : lowerIsBetter ? 'ค่าต่ำเป็นผลดี' : higherIsBetter ? 'ค่าสูงเป็นผลดี' : 'ไม่มีเกณฑ์ประเมินสี';
-      if (higherIsBetter || lowerIsBetter) {
+      if (footLabel) {
+        colorClass = `attr-val ${attributeValueClass(value)}`;
+      } else if (higherIsBetter || lowerIsBetter) {
         const benefit = lowerIsBetter ? 21 - value : value;
         colorClass = benefit >= 15 ? 'text-green' : benefit <= 6 ? 'text-orange' : '';
         description += benefit >= 15 ? ' · เป็นผลดี' : benefit <= 6 ? ' · ควรระวัง' : ' · ค่ากลาง';

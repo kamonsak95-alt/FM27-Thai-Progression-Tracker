@@ -21,9 +21,8 @@ const STAFF_ATTR_MAP = {
   Sportwetenschap: { key: 'sportsScience', nameTh: 'วิทยาศาสตร์การกีฬา', nameEn: 'Sports Science' },
   Data_analyse: { key: 'dataAnalysis', nameTh: 'การวิเคราะห์ข้อมูล', nameEn: 'Data Analysis' },
   Jeugd: { key: 'workingWithYoungsters', nameTh: 'การทำงานกับเยาวชน', nameEn: 'Working with Youngsters' },
-  KV_distributie: { key: 'gkDistribution', nameTh: 'การเปิดบอลผู้รักษาประตู', nameEn: 'GK Distribution' },
-  KV_vangen: { key: 'gkHandling', nameTh: 'การรับบอลผู้รักษาประตู', nameEn: 'GK Handling' },
-  KV_reflexen: { key: 'gkReflexes', nameTh: 'การป้องกันลูกยิงผู้รักษาประตู', nameEn: 'GK Shot Stopping' },
+  KV_distributie: { key: 'authority', nameTh: 'อำนาจ', nameEn: 'Authority' },
+  KV_reflexen: { key: 'goalkeeping', nameTh: 'การฝึกสอนผู้รักษาประตู', nameEn: 'Goalkeeping' },
   Aanpassingsvermogen: { key: 'adaptability', nameTh: 'การปรับตัว', nameEn: 'Adaptability' }
 };
 
@@ -178,6 +177,33 @@ const CATEGORIES_DEF = [
   { id: 'medical', nameTh: 'การแพทย์', nameEn: 'Medical' }
 ];
 
+// Green "Key attributes" highlights in the FM27 staff profile role picker.
+const STAFF_ROLE_KEYS = {
+  manager: ['Motiveren', 'Man-management', 'Oordeel_vermogen', 'Oordeel_potentie', 'Tactische_kennis'],
+  assistant_manager: ['Man-management', 'Oordeel_vermogen', 'Oordeel_potentie'],
+  coach: ['Verdedigen', 'Aanvallen', 'Fitheid', 'Technisch', 'Tactisch', 'Motiveren', 'Vastberadenheid', 'KV_distributie'],
+  gk_coach: ['KV_reflexen', 'Motiveren', 'Vastberadenheid', 'KV_distributie'],
+  hoyd: ['Jeugd', 'Oordeel_vermogen', 'Oordeel_potentie'],
+  fitness_coach: ['Fitheid', 'Motiveren', 'Vastberadenheid', 'KV_distributie'],
+  set_piece_coach: ['Standaardsituaties', 'Tactische_kennis', 'Motiveren', 'Vastberadenheid', 'KV_distributie'],
+  scout: ['Aanpassingsvermogen', 'Oordeel_vermogen', 'Oordeel_potentie'],
+  dof: ['Onderhandelen', 'Oordeel_vermogen', 'Oordeel_potentie'],
+  technical_director: ['Onderhandelen', 'Oordeel_staf'],
+  recruitment_analyst: ['Data_analyse', 'Oordeel_vermogen'],
+  perf_analyst: ['Data_analyse', 'Tactische_kennis'],
+  head_perf_analyst: ['Data_analyse', 'Vastberadenheid', 'Oordeel_vermogen'],
+  loan_manager: ['Man-management', 'Oordeel_vermogen', 'Oordeel_potentie'],
+  physio: ['Fysiotherapie'],
+  sports_scientist: ['Sportwetenschap']
+};
+
+function staffRoleScore(attrs, roleId) {
+  if (!Object.hasOwn(STAFF_ROLE_KEYS, roleId)) return null;
+  const values = STAFF_ROLE_KEYS[roleId].map(key => attrs?.[key]);
+  return values.every(value => Number.isInteger(value) && value >= 1 && value <= 20)
+    ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
 /**
  * Calculates coaching rating and stars (1.0 to 5.0)
  */
@@ -187,37 +213,51 @@ const TRAINING_LABELS = {
   attTac: 'เกมรุก · แท็กติก', attTech: 'เกมรุก · เทคนิค',
   defTac: 'เกมรับ · แท็กติก', defTech: 'เกมรับ · เทคนิค',
   posTac: 'ครองบอล · แท็กติก', posTech: 'ครองบอล · เทคนิค',
-  gkHandling: 'ผู้รักษาประตู · รับบอล', gkShotStop: 'ผู้รักษาประตู · เซฟลูกยิง'
+  setPieces: 'ลูกตั้งเตะ'
 };
 
-function calculateCoachingRating(s) {
+function calculateCoachingRating(s, requireComplete = false) {
   const a = s.staffAttrs || {};
   const dtm = (a.Vastberadenheid || 10) + (a.Motiveren || 10) + 10;
-  
-  const categories = {
-    attTac: (a.Aanvallen || 0) * 8 + (a.Tactisch || 0) * 6 + dtm,
-    attTech: (a.Aanvallen || 0) * 8 + (a.Technisch || 0) * 6 + dtm,
-    defTac: (a.Verdedigen || 0) * 8 + (a.Tactisch || 0) * 6 + dtm,
-    defTech: (a.Verdedigen || 0) * 8 + (a.Technisch || 0) * 6 + dtm,
-    posTac: (a.Balbezit || 0) * 8 + (a.Tactisch || 0) * 6 + dtm,
-    posTech: (a.Balbezit || 0) * 8 + (a.Technisch || 0) * 6 + dtm,
-    fitness: (a.Fitheid || 0) * 9 + dtm,
-    gkHandling: (a.KV_vangen || 0) * 8 + (a.Tactisch || 0) * 6 + dtm,
-    gkShotStop: (a.KV_reflexen || 0) * 8 + (a.Tactisch || 0) * 6 + dtm
+  const known = key => Number.isInteger(a[key]) && a[key] >= 1 && a[key] <= 20;
+  const hasMental = known('Vastberadenheid') && known('Motiveren');
+  const score = (primary, secondary) => {
+    if (requireComplete && (!hasMental || !known(primary) || (secondary && !known(secondary)))) return null;
+    return secondary ? (a[primary] || 0) * 8 + (a[secondary] || 0) * 6 + dtm - 30 : (a[primary] || 0) * 9 + dtm;
   };
+  const fitness = score('Fitheid');
+  // One 30-point band adds half a star. Calibrated against the Manchester United sample.
+  const fitnessAdjustment = known('Fitheid') ? 30 : 0;
+  // Legacy dump keys: KV_distributie is Authority and KV_reflexen is Goalkeeping in FM27.
+  const mental = hasMental && known('KV_distributie') ? a.Vastberadenheid + a.Motiveren + a.KV_distributie : null;
+  const categories = {
+    attTac: score('Aanvallen', 'Tactisch'),
+    attTech: score('Aanvallen', 'Technisch'),
+    defTac: score('Verdedigen', 'Tactisch'),
+    defTech: score('Verdedigen', 'Technisch'),
+    posTac: score('Balbezit', 'Tactisch'),
+    posTech: score('Balbezit', 'Technisch'),
+    fitness: fitness === null ? null : fitness + fitnessAdjustment,
+    goalkeeping: mental !== null && known('KV_reflexen') ? 9 * a.KV_reflexen + 2 * mental : null,
+    setPieces: mental !== null && known('Standaardsituaties') && known('Tactische_kennis')
+      ? 5 * a.Standaardsituaties + 4 * a.Tactische_kennis + 2 * mental + 10 : null
+  };
+  const toStars = score => Math.max(1.5, Math.min(5, Math.floor(score / 30) * .5 + .5));
+  if (requireComplete) {
+    return { trainingStars: Object.fromEntries(Object.entries(categories).map(([key, value]) =>
+      [key, value === null ? null : toStars(value)])) };
+  }
 
   const ratings = {
     attacking: Math.max(categories.attTac, categories.attTech),
     defending: Math.max(categories.defTac, categories.defTech),
     possession: Math.max(categories.posTac, categories.posTech),
     fitness: categories.fitness,
-    goalkeeping: Math.max(categories.gkHandling, categories.gkShotStop),
     ...categories
   };
   const bestScore = Math.max(...Object.values(ratings));
-  const toStars = score => Math.max(1.5, Math.min(5, Math.floor(score / 30) * .5 + .5));
   const stars = toStars(bestScore);
-  const trainingStars = Object.fromEntries(Object.entries(ratings).map(([key, score]) => [key, toStars(score)]));
+  const trainingStars = Object.fromEntries(Object.entries(ratings).map(([key, score]) => [key, score === null ? null : toStars(score)]));
   return { bestScore, stars, starsFormatted: stars.toFixed(1), trainingStars };
 }
 
@@ -513,11 +553,12 @@ function filterStaff(staffList, query = {}, skills = []) {
     result = result.filter(s => Number.isFinite(s.wage) && s.wage > 0 && s.wage <= maxWage);
   }
   const minStars = Number(query.minTrainingStars);
-  if ((!query.training || Object.hasOwn(TRAINING_LABELS, query.training)) &&
+  const training = ['gkHandling', 'gkShotStop'].includes(query.training) ? 'goalkeeping' : query.training;
+  if ((!training || Object.hasOwn(TRAINING_LABELS, training)) &&
       minStars >= 1.5 && minStars <= 5 && minStars % .5 === 0) {
     result = result.filter(s => {
       const rating = coachingRating(s);
-      return (query.training ? rating.trainingStars[query.training] : rating.stars) >= minStars;
+      return (training ? rating.trainingStars[training] : rating.stars) >= minStars;
     });
   }
   if (preset === 'five_star') {
@@ -536,9 +577,11 @@ function filterStaff(staffList, query = {}, skills = []) {
 
   // Sorting
   const sortBy = query.sort || 'ca';
+  const analysisRole = Object.hasOwn(STAFF_ROLE_KEYS, query.role) ? query.role : null;
   const order = query.order === 'asc' ? 1 : -1;
   const wageEstimates = sortBy === 'wageEstimate' ? new Map(result.map(person => [person, staffWageEstimate(person, staffList)])) : null;
   const skillScores = sortBy === 'roleSkill' ? new Map(result.map(person => {
+    if (analysisRole) return [person, staffRoleScore(person.staffAttrs, analysisRole)];
     const role = resolveStaffRole(person);
     const attrs = person.staffAttrs ?? {};
     let keys;
@@ -605,7 +648,8 @@ function filterStaff(staffList, query = {}, skills = []) {
   const offset = (page - 1) * limit;
 
   const paginated = result.slice(offset, offset + limit).map(person => ({
-    ...normalizeStaff(person), wageEstimate: wageEstimates ? wageEstimates.get(person) : staffWageEstimate(person, staffList)
+    ...normalizeStaff(person), wageEstimate: wageEstimates ? wageEstimates.get(person) : staffWageEstimate(person, staffList),
+    ...(analysisRole ? { roleScore: staffRoleScore(person.staffAttrs, analysisRole) } : {})
   }));
 
   return {
@@ -629,11 +673,10 @@ const STAFF_SKILL_GROUPS = {
     ["Technisch","การฝึกสอนเทคนิค (Technical)"],
     ["Tactisch","การฝึกสอนแท็กติก (Tactical)"],
     ["Standaardsituaties","ลูกตั้งเตะ (Set Pieces)"],
-    ["KV_distributie","การเปิดบอลโกล (GK Distribution)"],
-    ["KV_vangen","การรับบอลโกล (GK Handling)"],
-    ["KV_reflexen","การเซฟลูกยิงโกล (GK Shot Stopping)"]
+    ["KV_reflexen","การฝึกสอนผู้รักษาประตู (Goalkeeping)"]
   ],
   mental: [
+    ["KV_distributie","อำนาจ (Authority)"],
     ["Vastberadenheid","ความมุ่งมั่น (Determination)"],
     ["Man-management","การบริหารคน (Man Management)"],
     ["Motiveren","การจูงใจ / ปลุกใจ (Motivating)"],
@@ -663,14 +706,17 @@ function getStaffDetail(staffList, id) {
   const rawAttrs = s.staffAttrs || {};
 
   const attrGroups = Object.fromEntries(Object.entries(STAFF_SKILL_GROUPS).map(([group, skills]) =>
-    [group, skills.map(([key, nameTh]) => ({ nameTh, val: rawAttrs[key] ?? 0 }))]));
+    [group, skills.map(([key, nameTh]) => ({ key, nameTh, val: rawAttrs[key] ?? 0 }))]));
 
   return {
     ...norm,
     wageEstimate: staffWageEstimate(s, staffList),
     birthYear: Number.isInteger(s.birthYear) && s.birthYear > 0 ? s.birthYear : null,
     attrGroups,
-    trainingStars: norm.roleCategory === 'coaching' ? calculateCoachingRating(s).trainingStars : {},
+    roleAnalysis: ROLES_DEF.filter(role => Object.hasOwn(STAFF_ROLE_KEYS, role.id)).map(role => ({
+      id: role.id, label: role.nameTh, keys: STAFF_ROLE_KEYS[role.id], score: staffRoleScore(rawAttrs, role.id)
+    })),
+    trainingStars: norm.roleCategory === 'administration' ? {} : calculateCoachingRating(s, true).trainingStars,
     trainingLabels: TRAINING_LABELS,
     personality: {
       ambition: s.ambition || 10,
@@ -688,6 +734,7 @@ module.exports = {
   summarizeClubStaff,
   planStaffContracts,
   STAFF_SKILL_GROUPS,
+  STAFF_ROLE_KEYS,
   TRAINING_LABELS,
   ROLES_DEF,
   CATEGORIES_DEF,

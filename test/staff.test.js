@@ -21,7 +21,7 @@ test('Staff Engine and API endpoints', async t => {
     wage: 1000 + index * 500,
     expires: '2028-06-30',
     worldRep: 8000 - index * 200,
-    staffAttrs: { Oordeel_vermogen: 18, Oordeel_potentie: 19, Fysiotherapie: 18, Verdedigen: 20, Technisch: 20 }
+    staffAttrs: { Oordeel_vermogen: 18, Oordeel_potentie: 19, Fysiotherapie: 18, Verdedigen: 20, Technisch: 20, Vastberadenheid: 10, Motiveren: 10 }
   }));
   fs.mkdirSync(dumpDir);
   fs.writeFileSync(path.join(dumpDir, 'dump.json'), JSON.stringify({ staff, players: [] }));

@@ -603,8 +603,12 @@ body {
 
 .search-box {
   position: relative;
-  flex: 1;
-  min-width: min(280px, 100%);
+  flex: 1 1 260px;
+  max-width: 380px;
+  min-width: min(240px, 100%);
+}
+@media (max-width: 720px) {
+  .search-box { max-width: none; }
 }
 
 .search-icon {
@@ -648,8 +652,13 @@ body {
 
 .quick-filters {
   display: flex;
+  flex: 1 1 360px;
+  justify-content: flex-end;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .quick-filters { justify-content: flex-start; }
 }
 
 .quick-filters:has(.my-club-preset) { align-items: flex-start; }
@@ -1301,6 +1310,7 @@ body {
 }
 
 .form-select {
+  -webkit-appearance: none;
   appearance: none;
   border: 1px solid var(--border-color);
   color: var(--text-main);
@@ -1403,7 +1413,8 @@ body {
 
 #players-table {
   table-layout: fixed;
-  min-width: 1230px;
+  width: 100%;
+  min-width: 0;
 }
 
 .player-col-name { width: 14%; }
@@ -1431,11 +1442,11 @@ body {
 .player-trend[data-trend="peak"] { color: #a7c9ed; }
 .player-trend[data-trend="plateau"] { color: #c6b5e8; }
 .player-trend[data-trend="declining"] { color: #efa0a9; }
-.player-col-growth { width: 10%; }
+.player-col-growth { width: 11%; }
 .player-col-interest { width: 8%; }
-#players-table th[data-sort="transferInterest"] { padding-inline: 6px; }
+#players-table th[data-sort="transferInterest"] { padding-inline: 8px; }
 .player-col-money { width: 7%; }
-.player-col-fee { width: 12%; }
+.player-col-fee { width: 11%; }
 .player-col-wage { width: 8%; }
 .weekly-wage-cell,
 #players-table :is(.player-value-cell, .player-fee-cell) {
@@ -1474,9 +1485,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .table-sort-button:hover { color: var(--text-main); }
 .table-sort-button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
 
-@media (min-width: 1180px) and (max-width: 1320px) {
-  #players-table { min-width: 0; }
-  #players-table :is(td, th) { padding-inline: 6px; }
+@media (min-width: 1001px) and (max-width: 1480px) {
+  :is(#players-table, #staff-table) :is(td, th) { padding-inline: 6px; }
 }
 
 @media (max-width: 1000px) {
@@ -1539,7 +1549,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
   border-radius: var(--radius-md);
   overflow-wrap: anywhere;
 }
-.player-contract-status { grid-column: 1 / -1; }
+.player-contract-status,
+.player-contract-details > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
 .profile-role-header {
   display: flex;
@@ -1550,7 +1561,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 }
 .profile-role-header .section-title { margin: 0; }
 .profile-role-header select { max-width: 100%; }
-#modal-role-score { margin: 4px 0 8px; }
+#modal-role-score,
+#staff-role-score { margin: 4px 0 8px; }
 .profile-role-findings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .profile-role-findings > div { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .profile-role-findings h4 { margin: 0 0 4px; font-size: .875rem; }
@@ -1580,12 +1592,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 
 #staff-table {
   table-layout: fixed;
-  min-width: 1080px;
-}
-@media (max-width: 600px) {
-  .staff-filter-grid { grid-template-columns: minmax(0, 1fr); }
-  #staff-table { min-width: 880px; }
-  #staff-table :is(td, th) { padding-inline: 8px; }
+  width: 100%;
+  min-width: 0;
 }
 
 .staff-col-name { width: 14%; }
@@ -1596,6 +1604,40 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .staff-col-wage { width: 10%; }
 .staff-col-wage-estimate { width: 12%; }
 .staff-col-reputation { width: 9%; }
+
+@media (max-width: 1000px) {
+  #staff-table :is(.staff-col-club, .staff-col-reputation, .staff-col-wage, .staff-col-wage-estimate,
+    th:nth-child(4), td:nth-child(4),
+    th:nth-child(8), td:nth-child(8),
+    th:nth-child(9), td:nth-child(9),
+    th:nth-child(10), td:nth-child(10)):not([colspan]) {
+    display: none;
+  }
+
+  .staff-col-name { width: 28%; }
+  .staff-col-role { width: 24%; }
+  .staff-col-rating { width: 9%; }
+  .staff-col-skills { width: 21%; }
+
+  #staff-table :is(td, th) {
+    padding-inline: 8px;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 600px) {
+  .staff-filter-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 540px) {
+  #staff-table :is(.staff-col-skills, col:nth-child(2), th:nth-child(2), td:nth-child(2), th:nth-child(7), td:nth-child(7)):not([colspan]) {
+    display: none;
+  }
+
+  .staff-col-name { width: 44%; }
+  .staff-col-role { width: 32%; }
+  .staff-col-rating { width: 12%; }
+}
 
 #staff-table td,
 #staff-table .badge-role {
@@ -2133,6 +2175,40 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
   border-inline-start: 3px solid var(--border-highlight);
   background: var(--bg-input);
 }
+.league-ca-card {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+}
+.league-ca-card > summary { cursor: pointer; padding: 12px 16px; }
+.league-ca-card > summary > span { display: inline-grid; vertical-align: middle; gap: 4px; }
+.league-ca-card > summary > span:last-child { margin-inline-start: 16px; }
+.league-ca-card small { color: var(--text-muted); }
+.league-ca-body { padding: 0 16px 16px; }
+.league-ca-body > p { margin: 0 0 8px; }
+.league-ca-body table { width: 100%; }
+.league-ca-body .data-table th:first-child,
+.league-ca-body .data-table td:first-child {
+  position: static;
+  background-color: transparent;
+}
+.league-ca-body th[scope="row"] { text-align: start; font-weight: 500; color: var(--text-main); }
+.league-ca-body td { font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--border-color); }
+.league-ca-own { background: var(--border-highlight); }
+@media (max-width: 640px) {
+  .league-ca-body { padding: 0 12px 12px; }
+  .league-ca-body .data-table th,
+  .league-ca-body .data-table td {
+    padding: 0.45rem 0.4rem;
+    white-space: normal;
+  }
+  .player-personal-meta { gap: 4px 12px; }
+  .player-personal-meta > span:not([hidden]) + span:not([hidden]),
+  .player-personal-meta > [hidden] + span {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+}
 .squad-pitch {
   position: relative;
   display: grid;
@@ -2373,6 +2449,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 }
 
 .btn-copy-name .copy-icon {
+  display: inline-flex;
+  align-items: center;
   font-size: 0.85rem;
   line-height: 1;
 }
@@ -2573,19 +2651,33 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .attribute-change[data-direction="down"] { color: var(--stat-red); }
 
 .attr-val-top,
-.attr-val-perfect { color: #4ce536; } /* 15–20 */
+.attr-val-perfect { color: #4eeb3d; } /* 15–20 (RGB 78, 235, 61) */
 .attr-val-perfect { box-shadow: inset 0 0 0 1px currentColor; }
-.attr-val-good { color: #ffce0b; } /* 10–14 */
-.attr-val-avg { color: #fcfcfc; } /* 7–9 */
-.attr-val-low { color: #a7a7a7; } /* 1–6 */
+.attr-val-good { color: #fcd110; } /* 10–14 (RGB 252, 209, 16) */
+.attr-val-avg { color: #ffffff; } /* 7–9 (RGB 255, 255, 255) */
+.attr-val-low { color: #a6a6a6; } /* 1–6 (RGB 166, 166, 166) */
 
 /* Personality Grid */
 .hidden-stats-summary { cursor: pointer; font-size: 1rem; font-weight: 600; }
 .hidden-stats-summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 4px; border-radius: var(--radius-sm); }
 .hidden-stats-notice { display: block; margin-top: 4px; color: var(--text-muted); font-size: .8rem; font-weight: 400; }
-.hidden-stats-legend { margin-block: 12px; }
+.hidden-stats > summary + * { margin-top: 12px; }
+#modal-attrs-grid .attr-row,
+#staff-modal-attrs-container .attr-row { padding-inline: 8px; border-radius: 4px; }
+.player-modal-card [data-role-highlight="key"] {
+  background: rgba(74, 177, 126, .11);
+  box-shadow: inset 2px 0 #4ab17e;
+}
+.player-modal-card [data-role-highlight="preferred"] {
+  background: rgba(119, 169, 227, .10);
+  box-shadow: inset 2px 0 #77a9e3;
+}
+.attribute-role-legend { margin: 8px 0; }
+.attribute-role-legend span { display: inline-block; margin-inline-start: 6px; padding: 2px 8px; }
 .personality-val { flex-shrink: 0; margin-inline-start: 8px; }
 
+.player-hidden-groups { display: grid; gap: 16px; }
+.player-hidden-groups h4 { margin: 0 0 8px; }
 .personality-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -3030,3 +3122,152 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 #btn-changelog-close[hidden] { display: none; }
 #open-manager-confirmation[hidden],
 #manager-confirmation-date[hidden] { display: none; }
+
+/* Theme Toggle & Christmas Theme (Boxing Day / Winter Derby) */
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.theme-toggle-icon { flex: none; }
+
+:root[data-theme="christmas"] {
+  --bg-main: #0c1512;
+  --bg-card: #13211c;
+  --bg-card-hover: #1b2f28;
+  --bg-input: #0f1b17;
+  --border-color: #274036;
+  --border-highlight: #476c5d;
+
+  --text-main: #f5f1e8;
+  --text-secondary: #d4dcd6;
+  --text-muted: #9eb3a8;
+  --text-dim: #7b9488;
+
+  --accent-primary: #e8c167;
+  --accent-blue: #e8c167;
+  --accent-cyan: #a8d5be;
+}
+
+:root[data-theme="christmas"] .app-header,
+:root[data-theme="christmas"] .tactical-pitch-section,
+:root[data-theme="christmas"] .staff-select optgroup {
+  background: var(--bg-card);
+}
+
+:root[data-theme="christmas"] .app-header {
+  border-top: 2px solid #c9404b;
+}
+
+:root[data-theme="christmas"] .text-club {
+  color: var(--text-secondary);
+}
+
+:root[data-theme="christmas"] .btn-primary {
+  background: #b83742;
+  border: 1px solid #d04b56;
+  color: #fff8f0;
+}
+
+:root[data-theme="christmas"] .btn-primary:hover {
+  background: #cc424e;
+}
+
+:root[data-theme="christmas"] :is(
+  .attr-column,
+  .personality-item,
+  .pill-btn,
+  .pos-btn,
+  .compact-pos-bar,
+  .compact-pos-pill,
+  .pitch-preset-btn,
+  .pitch-meta-bar,
+  .changelog-item,
+  .staff-select option
+) {
+  background: var(--bg-input);
+}
+
+:root[data-theme="christmas"] .personality-item:has(.personality-val.text-green) {
+  background: color-mix(in srgb, var(--stat-green) 12%, var(--bg-input));
+}
+
+:root[data-theme="christmas"] .personality-item:has(.personality-val.text-orange) {
+  background: color-mix(in srgb, var(--stat-orange) 12%, var(--bg-input));
+}
+
+:root[data-theme="christmas"] :is(
+  .header-nav-tabs,
+  .ability-block,
+  .badge-pos,
+  .player-avatar,
+  .table-header-meta,
+  .update-banner,
+  .toast,
+  .btn-copy-name
+) {
+  background: #182b24;
+}
+
+:root[data-theme="christmas"] .data-table thead,
+:root[data-theme="christmas"] .data-table thead th:first-child {
+  background-color: #182b24;
+}
+
+:root[data-theme="christmas"] :is(
+  .nav-tab-btn.active,
+  .pill-btn.active,
+  .pos-btn.active,
+  .compact-pos-pill.active,
+  .pitch-preset-btn.active,
+  .btn-text-action.active
+) {
+  background: #1f362d;
+  border-color: #e8c167;
+  color: #f8e5b4;
+}
+
+:root[data-theme="christmas"] :is(
+  .data-table th.sortable:hover,
+  .btn-copy-name:hover,
+  .compact-pos-pill:hover,
+  .pitch-preset-btn:hover
+) {
+  background: #21382f;
+}
+
+:root[data-theme="christmas"] .theme-toggle-btn[aria-pressed="true"] {
+  background: #2b1a1d;
+  border-color: #d04b56;
+  color: #f8e5b4;
+}
+
+:root[data-theme="christmas"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.24;
+  background-image:
+    radial-gradient(2px 2px at 14% 18%, #f8f5ee 95%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 36% 62%, #f8f5ee 95%, transparent 100%),
+    radial-gradient(2px 2px at 62% 28%, #f8e5b4 95%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 84% 72%, #f8f5ee 95%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 26% 84%, #f8f5ee 95%, transparent 100%),
+    radial-gradient(2px 2px at 74% 12%, #f8f5ee 95%, transparent 100%);
+  background-size: 360px 360px;
+  animation: fm27-snowfall 24s linear infinite;
+}
+
+@keyframes fm27-snowfall {
+  from { background-position: 0 0; }
+  to { background-position: 80px 360px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="christmas"] body::before {
+    animation: none;
+  }
+}

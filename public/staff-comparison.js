@@ -8,11 +8,11 @@ function buildStaffComparisonRows(left, right) {
   row('CA', value(left.ca), value(right.ca), true);
   row('PA', value(left.pa), value(right.pa), true);
   row('ค่าเหนื่อยต่อสัปดาห์', value(left.wage), value(right.wage), false, { wage: true });
-  if (left.roleCategory === 'coaching' && right.roleCategory === 'coaching') {
+  if ([left, right].some(person => Object.values(person.trainingStars ?? {}).some(Number.isFinite))) {
     rows.push({ group: 'ดาวฝึกซ้อม (คำนวณจากทักษะ)' });
     const keys = new Set([...Object.keys(left.trainingStars ?? {}), ...Object.keys(right.trainingStars ?? {})]);
     for (const key of keys) {
-      if (['attacking', 'defending', 'possession', 'goalkeeping'].includes(key)) continue;
+      if (['attacking', 'defending', 'possession'].includes(key)) continue;
       row(left.trainingLabels?.[key] ?? right.trainingLabels?.[key] ?? key,
         value(left.trainingStars?.[key]), value(right.trainingStars?.[key]), true, { stars: true });
     }

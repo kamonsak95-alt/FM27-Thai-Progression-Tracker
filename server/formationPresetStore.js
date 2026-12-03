@@ -32,7 +32,7 @@ function formationPresets(change) {
     const preset = { name, positions, roles };
     if (index >= 0) presets[index] = preset;
     else {
-      if (presets.length >= 3) throw new RangeError('Too many formation presets');
+      if (presets.length >= 5) throw new RangeError('Too many formation presets');
       presets.push(preset);
     }
   } else if (action === 'delete') {

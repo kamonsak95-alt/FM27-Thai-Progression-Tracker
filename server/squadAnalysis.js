@@ -13,6 +13,40 @@ const ROLES = [
   ['ST', 'กองหน้า', ['ST', 'FC'], 2]
 ];
 
+function rankLeagueFirstTeams(players, club) {
+  const clubDivisions = new Map();
+  for (const player of players) {
+    if (!player.club || player.teamType !== 0 || (player.ownerClub && player.ownerClub !== player.club)) continue;
+    const division = typeof player.div === 'string' ? player.div.trim() : '';
+    if (!division) continue;
+    if (!clubDivisions.has(player.club)) clubDivisions.set(player.club, new Set());
+    clubDivisions.get(player.club).add(division);
+  }
+  const divisions = clubDivisions.get(club);
+  if (divisions?.size !== 1) return null;
+  const [division] = divisions;
+  const clubs = new Map();
+  for (const [name, leagues] of clubDivisions) {
+    if (leagues.size === 1 && leagues.has(division)) clubs.set(name, { sum: 0, count: 0 });
+  }
+  for (const player of players) {
+    const totals = clubs.get(player.club);
+    if (!totals) continue;
+    if (player.teamType !== 0 || !Number.isInteger(player.ca) || player.ca < 1 || player.ca > 200) continue;
+    totals.sum += player.ca;
+    totals.count++;
+  }
+  const teams = [...clubs].filter(([, totals]) => totals.count > 0)
+    .map(([club, { sum, count }]) => ({ club, count, average: sum / count }))
+    .sort((a, b) => b.average - a.average || a.club.localeCompare(b.club));
+  for (const [index, team] of teams.entries()) {
+    team.rank = team.average === teams[index - 1]?.average ? teams[index - 1].rank : index + 1;
+  }
+  const unrankedClubs = [...clubs].filter(([, totals]) => totals.count === 0)
+    .map(([name]) => name).sort((a, b) => a.localeCompare(b));
+  return { division, observedClubs: clubs.size, teams, unrankedClubs };
+}
+
 function analyzeSquad(dump, previousRound) {
   const club = dump?.meta?.myClub?.trim();
   if (!club) return { status: dump ? 'no-club' : 'no-scan' };
@@ -90,6 +124,7 @@ function analyzeSquad(dump, previousRound) {
       attrs: Object.fromEntries([...keys].filter(key => attrs && Object.hasOwn(attrs, key)).map(key => [key, attrs[key]])) };
   });
   return { status: 'ok', club, squadSize: squad.length, hasSquadTypes, slots, prospects, contractPlans, formationPlayers,
+    leagueCA: rankLeagueFirstTeams(dump.players, club),
     loanedPlayers, loanComparisonDate: previousRound?.gameDate ?? null };
 }
 
