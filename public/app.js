@@ -347,7 +347,92 @@ let playerListRequest;
 let staffListRequest;
 
 // Initialize
+async function saveProfileImage(button) {
+  const card = button.closest('.player-modal-card');
+  const name = card.querySelector('.modal-player-name').textContent.trim();
+  const filename = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').slice(0, 100);
+  button.disabled = true;
+
+  try {
+    const canvas = await window.html2canvas(card, {
+      backgroundColor: null,
+      scale: 2,
+      logging: false,
+      scrollX: 0,
+      scrollY: 0,
+      async onclone(documentCopy, clonedCard) {
+        const modal = clonedCard.closest('.modal-overlay');
+        modal.style.display = 'block';
+        modal.style.padding = '0';
+        clonedCard.style.margin = '0';
+        clonedCard.style.height = 'auto';
+        clonedCard.style.boxShadow = 'none';
+        clonedCard.classList.remove('player-profile-compact');
+        for (const section of [clonedCard, ...clonedCard.querySelectorAll('.player-modal-overview, .player-modal-details')]) {
+          section.style.flex = 'none';
+          section.style.height = 'auto';
+          section.style.maxHeight = 'none';
+          section.style.overflow = 'visible';
+          section.scrollTop = 0;
+        }
+        clonedCard.querySelectorAll('details:not([open]) > :not(summary)').forEach(element => element.remove());
+        clonedCard.querySelectorAll('summary').forEach(summary => { summary.style.listStyle = 'none'; });
+        for (const input of clonedCard.querySelectorAll('.toggle-switch input')) {
+          const track = documentCopy.createElement('span');
+          const dot = track.appendChild(documentCopy.createElement('span'));
+          track.className = 'profile-image-switch';
+          track.toggleAttribute('data-checked', input.checked);
+          dot.className = 'profile-image-switch-dot';
+          input.replaceWith(track);
+        }
+        for (const select of clonedCard.querySelectorAll('.form-select')) {
+          const label = documentCopy.createElement('span');
+          label.className = `${select.className} profile-image-select`;
+          label.style.width = `${select.getBoundingClientRect().width}px`;
+          label.textContent = select.selectedOptions[0]?.textContent ?? '';
+          label.insertAdjacentHTML('beforeend', '<svg class="profile-image-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="#a7b8cb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+          select.replaceWith(label);
+        }
+        await Promise.all([...clonedCard.querySelectorAll('.nationality-flag')].map(async flag => {
+          const source = new Image();
+          source.src = flag.src;
+          try {
+            await source.decode();
+          } catch {
+            flag.remove();
+            return;
+          }
+          const raster = documentCopy.createElement('canvas');
+          raster.width = 32;
+          raster.height = 24;
+          raster.getContext('2d').drawImage(source, 0, 0, 32, 24);
+          flag.loading = 'eager';
+          flag.src = raster.toDataURL();
+        }));
+      }
+    });
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Could not encode profile PNG');
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `FM27-${filename || 'profile'}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('ดาวน์โหลดรูปโปรไฟล์แล้ว');
+  } catch (error) {
+    console.error('Could not save profile image:', error);
+    showToast('บันทึกรูปโปรไฟล์ไม่สำเร็จ', true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[data-save-profile-image]').forEach(button => {
+    button.addEventListener('click', () => saveProfileImage(button));
+  });
   initHistorySaves();
   document.querySelectorAll('.pos-btn, .compact-pos-pill, .pitch-btn, .pitch-preset-btn').forEach(button => {
     const group = getPositionGroup(button.dataset.pos || button.dataset.presetPos);
@@ -3003,7 +3088,7 @@ function renderTable(players, comparisonDate, refCode) {
       if (p.isNewgen) {
         growthBadge = `<span class="badge badge-growth-new" title="เพิ่งพบครั้งแรกในรอบนี้ (เด็กเกิดใหม่ / Youth Intake)">เกิดใหม่</span>`;
       } else {
-        growthBadge = `<span class="badge badge-growth-neutral" title="เพิ่งพบครั้งแรกในฐานข้อมูล (อายุ ${p.age || '-'} ปี)">พบครั้งแรก</span>`;
+        growthBadge = `<span class="badge badge-growth-neutral badge-growth-first-seen" title="เพิ่งพบครั้งแรกในฐานข้อมูล (อายุ ${p.age || '-'} ปี)">พบครั้งแรก</span>`;
       }
     } else if (p.deltaCA > 0) {
       const tooltip = `เติบโต +${p.deltaCA} CA เทียบกับ ${originLabel} (เดิม ${p.prevCA || '-'})`;

@@ -153,7 +153,8 @@ body {
   #history-saves-list > li { grid-template-columns: minmax(0, 1fr); }
 }
 .toggle-switch:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.toggle-switch input {
+.toggle-switch input,
+.profile-image-switch {
   appearance: none;
   position: relative;
   flex: none;
@@ -164,7 +165,8 @@ body {
   background: var(--bg-input);
   cursor: inherit;
 }
-.toggle-switch input::before {
+.toggle-switch input::before,
+.profile-image-switch-dot {
   content: '';
   position: absolute;
   inset-block-start: 2px;
@@ -174,8 +176,10 @@ body {
   border-radius: 50%;
   background: var(--text-muted);
 }
-.toggle-switch input:checked { background: var(--accent-primary); border-color: var(--accent-primary); }
-.toggle-switch input:checked::before { inset-inline-start: 14px; background: var(--bg-input); }
+.toggle-switch input:checked,
+.profile-image-switch[data-checked] { background: var(--accent-primary); border-color: var(--accent-primary); }
+.toggle-switch input:checked::before,
+.profile-image-switch[data-checked] .profile-image-switch-dot { inset-inline-start: 14px; background: var(--bg-input); }
 .toggle-switch input:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
 .toggle-switch input:disabled { opacity: 0.55; cursor: wait; }
 @media (forced-colors: active) {
@@ -1328,6 +1332,19 @@ body {
   background-position: right 8px center;
 }
 
+.profile-image-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  background-image: none;
+}
+
+.profile-image-chevron {
+  position: absolute;
+  right: 8px;
+  top: calc(50% - 8px);
+}
+
 .form-select:hover,
 #filter-nationality:hover:enabled {
   border-color: var(--text-dim);
@@ -1848,6 +1865,12 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .badge-growth-neutral {
   background: rgba(100, 116, 139, 0.15);
   color: #a7b8cb;
+}
+
+.badge-growth-first-seen {
+  padding: 0.2rem 0.625rem;
+  border: 1px solid rgba(100, 116, 139, 0.3);
+  font-size: 0.8125rem;
 }
 
 .badge-growth-new {
