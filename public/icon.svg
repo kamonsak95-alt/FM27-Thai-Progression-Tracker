@@ -1,8 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#78a9dc"/>
-  <circle cx="32" cy="32" r="22" fill="#edf4fb"/>
-  <g fill="none" stroke="#142338" stroke-width="2.5" stroke-linecap="round">
-    <path d="M32 22V10m9 19 12-4M38 39l7 10M26 39l-7 10M23 29l-12-4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="FM27 Scout &amp; Tracker" fill="none">
+  <rect width="64" height="64" rx="14" fill="#142338"/>
+  <path d="M13 17v29h38V17M24 46v-6h16v6" stroke="#9CCBFA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#F0F7FF">
+    <circle cx="22" cy="32" r="2.8"/>
+    <circle cx="32" cy="25" r="2.8"/>
+    <circle cx="42" cy="18" r="2.8"/>
   </g>
-  <path d="m32 21 10 8-4 11H26l-4-11z" fill="#142338"/>
 </svg>
