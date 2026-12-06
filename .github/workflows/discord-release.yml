@@ -1,0 +1,30 @@
+name: Announce release on Discord
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  announce:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post release announcement
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          jq -c '{
+            content: "@everyone",
+            allowed_mentions: {parse: ["everyone"]},
+            embeds: [{
+              title: ("FM27 Scout & Tracker " + .release.tag_name),
+              description: "อัปเดตพร้อมดาวน์โหลดแล้ว กดชื่อเวอร์ชันเพื่อดูรายละเอียดและดาวน์โหลด",
+              url: .release.html_url,
+              color: 10275834
+            }]
+          }' "$GITHUB_EVENT_PATH" |
+            curl --silent --show-error --fail --output /dev/null \
+              --header 'Content-Type: application/json' --data-binary @- "$DISCORD_WEBHOOK_URL"
