@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FM27 Scout &amp; Tracker</title>
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=1.0.57">
-  <link rel="apple-touch-icon" href="icon.svg?v=1.0.57">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=1.0.58">
+  <link rel="apple-touch-icon" href="icon.svg?v=1.0.58">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap-grid.min.css">
-  <link rel="stylesheet" href="style.css?v=1.0.57">
+  <link rel="stylesheet" href="style.css?v=1.0.58">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
     <div class="header-container">
       <div class="brand">
         <div class="brand-logo">
-          <img src="icon.svg?v=1.0.57" width="48" height="48" alt="" class="brand-logo-img">
+          <img src="icon.svg?v=1.0.58" width="48" height="48" alt="" class="brand-logo-img">
         </div>
         <div>
           <h1 class="brand-title">FM27 Scout &amp; Tracker</h1>
@@ -149,7 +149,7 @@
           </div>
           <button class="pill-btn" data-preset="wonderkids">Wonderkids</button>
           <button class="pill-btn" data-preset="shortlist">Shortlist</button>
-          <select id="player-development-preset" class="pill-btn" aria-label="ตัวกรองพัฒนาการ">
+          <select id="player-development-preset" class="form-select form-select-sm" aria-label="ตัวกรองพัฒนาการ">
             <option value="" disabled selected>พัฒนาการ</option>
             <option data-preset="explosive" value="explosive">ก้าวกระโดด</option>
             <option data-preset="declining" value="declining">เริ่มถดถอย</option>
@@ -210,11 +210,11 @@
         <div class="filter-group player-nationality-filter">
           <label class="filter-label" for="filter-nationality">สัญชาติ</label>
           <div class="range-inputs nationality-inputs">
-            <input type="text" id="filter-nationality" class="form-input" list="nationality-options"
-              placeholder="ทุกสัญชาติ" autocomplete="off" disabled>
+            <select id="filter-nationality" class="form-select" disabled>
+              <option value="">ทุกสัญชาติ</option>
+            </select>
             <button type="button" id="clear-nationality" class="pos-btn" aria-label="ล้างตัวกรองสัญชาติ" disabled>×</button>
           </div>
-          <datalist id="nationality-options"></datalist>
         </div>
       </div>
 
@@ -445,7 +445,7 @@
           </div>
           <div id="player-role-filter" class="filter-group" hidden>
             <label for="player-role">บทบาท</label>
-            <select id="player-role" class="form-input" aria-describedby="player-role-help"></select>
+            <select id="player-role" class="form-select" aria-describedby="player-role-help"></select>
             <p id="player-role-help" class="text-muted text-xs">เรียงตามค่าเฉลี่ยของค่าพลังที่ Tracker ใช้ประเมินบทบาท /20</p>
             <details id="player-role-criteria" class="text-muted text-xs" hidden>
               <summary>ดูค่าพลังที่ใช้</summary>
@@ -1204,7 +1204,7 @@
   </dialog>
   <script src="squad-formation.js?v=1.0.51-role-review"></script>
   <script src="vendor/html2canvas-pro/html2canvas-pro.min.js"></script>
-  <script src="app.js?v=1.0.57"></script>
+  <script src="app.js?v=1.0.58"></script>
   <script src="replacement.js?v=1.0.52"></script>
 </body>
 </html>

@@ -491,8 +491,7 @@ function renderProfilePitch(positions, naturalPositions = []) {
     ${dots}</div>`;
 }
 
-const nationalityInput = document.getElementById('filter-nationality');
-const nationalityOptions = document.getElementById('nationality-options');
+const nationalitySelect = document.getElementById('filter-nationality');
 const clearNationality = document.getElementById('clear-nationality');
 const footFilter = document.getElementById('filter-foot');
 const playerGrowthSort = document.getElementById('player-growth-sort');
@@ -1101,7 +1100,8 @@ function initEventListeners() {
     manualDivisionFilters.disabled = saved.myDivision;
     divisionSearch.value = '';
     renderDivisionOptions();
-    nationalityInput.value = selectedNationality = saved.nationality;
+    selectedNationality = saved.nationality;
+    nationalitySelect.value = selectedNationality;
     clearNationality.disabled = !selectedNationality;
     footFilter.value = saved.foot;
     const transfer = new Map(saved.transfer);
@@ -1332,7 +1332,7 @@ function initEventListeners() {
       field.setCustomValidity('');
     }
     selectedNationality = '';
-    nationalityInput.value = '';
+    nationalitySelect.value = '';
     clearNationality.disabled = true;
     el.filterSearch.value = '';
     el.btnClearSearch.style.display = 'none';
@@ -1356,25 +1356,18 @@ function initEventListeners() {
       button.setAttribute('aria-expanded', String(expanded));
     });
   }
-  nationalityInput.addEventListener('input', () => {
-    const value = nationalityInput.value.trim().toLowerCase();
-    const match = Array.from(nationalityOptions.options)
-      .find(option => option.value.toLowerCase() === value);
-    if (value && !match) return;
-    const next = match?.value || '';
+  nationalitySelect.addEventListener('change', () => {
+    const next = nationalitySelect.value;
     if (next === selectedNationality) return;
     selectedNationality = next;
     clearNationality.disabled = !next;
     state.page = 1;
     loadPlayers();
   });
-  nationalityInput.addEventListener('blur', () => {
-    nationalityInput.value = selectedNationality;
-  });
   clearNationality.addEventListener('click', () => {
-    nationalityInput.value = '';
-    nationalityInput.dispatchEvent(new Event('input'));
-    nationalityInput.focus();
+    nationalitySelect.value = '';
+    nationalitySelect.dispatchEvent(new Event('change'));
+    nationalitySelect.focus();
   });
   // Copy Name Buttons
   if (el.btnCopyPlayerName) {
@@ -3131,18 +3124,19 @@ async function loadPlayers() {
         return loadPlayers();
       }
     }
-    nationalityInput.disabled = !nationalities.length;
-    if (nationalities.length !== nationalityOptions.options.length ||
-        nationalities.some((name, index) => nationalityOptions.options[index].value !== name)) {
-      nationalityOptions.replaceChildren(...nationalities.map(name => new Option(name)));
+    nationalitySelect.disabled = !nationalities.length;
+    if (nationalities.length + 1 !== nationalitySelect.options.length ||
+        nationalities.some((name, index) => nationalitySelect.options[index + 1].value !== name)) {
+      nationalitySelect.replaceChildren(new Option('ทุกสัญชาติ', ''), ...nationalities.map(name => new Option(name)));
     }
     if (selectedNationality && !nationalities.includes(selectedNationality)) {
       selectedNationality = '';
-      nationalityInput.value = '';
+      nationalitySelect.value = '';
       clearNationality.disabled = true;
       state.page = 1;
       return loadPlayers();
     }
+    nationalitySelect.value = selectedNationality;
 
     state.total = data.total || 0;
     state.totalPages = data.totalPages || 1;

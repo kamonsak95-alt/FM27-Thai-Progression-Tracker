@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
 const context = vm.createContext({});
 const start = source.indexOf('function renderProfilePitch(');
-const end = source.indexOf('\nconst nationalityInput', start);
+const end = start + source.slice(start).search(/\r?\n}\r?\n/) + 3;
 vm.runInContext(source.slice(start, end), context);
 
 test('profile pitch marks all known positions alike without inventing ratings', () => {

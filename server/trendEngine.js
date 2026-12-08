@@ -9,6 +9,9 @@ function predictDevelopmentTrend(player, deltaCA = 0) {
   const ca = player.ca || 0;
   const pa = player.pa || 0;
   const room = Math.max(0, pa - ca);
+  const atPotentialReason = pa > 0 && ca === pa
+    ? `ค่าพลังปัจจุบัน (CA ${ca}) ถึงเพดานศักยภาพ (PA ${pa}) แล้ว`
+    : null;
   const prof = player.professionalism != null ? player.professionalism : 12;
   const amb = player.ambition != null ? player.ambition : 12;
 
@@ -60,7 +63,7 @@ function predictDevelopmentTrend(player, deltaCA = 0) {
       label: 'ช่วงพีค',
       icon: '⭐',
       badgeClass: 'badge-trend-peak',
-      reason: `อายุ ${age} ปี อยู่ในช่วงอายุที่ดีที่สุดในการค้าแข้ง ค่าพลังใกล้เคียงขีดจำกัดสูงสุดแล้ว`
+      reason: atPotentialReason ?? `อายุ ${age} ปี อยู่ในช่วงอายุที่ดีที่สุดในการค้าแข้ง ค่าพลังใกล้เคียงขีดจำกัดสูงสุดแล้ว`
     };
   }
 
@@ -72,7 +75,7 @@ function predictDevelopmentTrend(player, deltaCA = 0) {
       label: 'เต็มศักยภาพ',
       icon: '⏸️',
       badgeClass: 'badge-trend-plateau',
-      reason: `ค่าพลังปัจจุบัน (${ca}) แทบจะชนเพดานศักยภาพ (${pa}) แล้ว การเติบโตจะเริ่มคงที่`
+      reason: atPotentialReason ?? `ค่าพลังปัจจุบัน (${ca}) แทบจะชนเพดานศักยภาพ (${pa}) แล้ว การเติบโตจะเริ่มคงที่`
     };
   }
 
