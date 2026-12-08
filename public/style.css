@@ -414,6 +414,8 @@ body {
   gap: 0.5rem;
 }
 
+.header-scan-action .form-select { width: auto; }
+
 .money-settings { display: inline-flex; gap: 4px; align-items: center; max-width: 100%; }
 .money-settings .form-select { width: auto; min-width: 0; }
 
@@ -2477,6 +2479,30 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
   align-items: center;
   font-size: 0.85rem;
   line-height: 1;
+}
+
+.profile-club-group,
+.profile-nationality {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.profile-club-group {
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-club-group:not(:has(> :not([hidden]))) { display: none; }
+.profile-nationality { white-space: nowrap; }
+
+.profile-team-side {
+  padding: 1px 5px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 0.85em;
+  white-space: nowrap;
 }
 
 .modal-submeta {

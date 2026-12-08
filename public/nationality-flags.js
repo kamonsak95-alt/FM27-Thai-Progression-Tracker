@@ -255,6 +255,7 @@ const nationalityFlagCodes = {
   "united arab emirates": "ae",
   "united kingdom": "gb",
   "united nations": "un",
+  "united states": "us",
   "united states minor outlying islands": "um",
   "united states of america": "us",
   "unknown": "xx",
@@ -301,5 +302,19 @@ const nationalityFlagCodes = {
   "congo": "cg",
   "st vincent": "vc",
   "st kitts & nevis": "kn",
-  "antigua & barbuda": "ag"
+  "antigua & barbuda": "ag",
+  "china pr": "cn",
+  "saint kitts & nevis": "kn",
+  "uae": "ae",
+  "saint vincent & the grenadines": "vc",
+  "british virgin islands": "vg",
+  "turks & caicos islands": "tc",
+  "chinese taipei": "tw",
+  "micronesia": "fm",
+  "st. barthélemy": "bl",
+  "saint pierre & miquelon": "pm",
+  "northern mariana": "mp",
+  "wallis & futuna": "wf",
+  "us virgin islands": "vi",
+  "saint-martin": "mf"
 };

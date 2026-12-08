@@ -69,12 +69,18 @@
           </button>
           <div class="header-scan-action">
             <a class="btn btn-secondary btn-sm" href="https://discord.gg/gDp5cvUfk3" target="_blank" rel="noopener noreferrer">เข้าร่วม Discord</a>
+            <select id="scan-database" class="form-select form-select-sm" aria-label="ฐานนักเตะสำหรับโหลดข้อมูล">
+              <option value="men">นักเตะชาย</option>
+              <option value="women">นักเตะหญิง</option>
+              <option value="both">นักเตะทั้งหมด</option>
+            </select>
             <button id="btn-scan" class="btn btn-primary" aria-describedby="new-save-notice"
               title="โหลดข้อมูลล่าสุดจากเกม FM27 ที่กำลังเปิดอยู่ (ตรวจจับเซฟอัตโนมัติ)">
               <span id="btn-scan-text">โหลดข้อมูลเกม (FM27)</span>
             </button>
           </div>
         </div>
+        <p id="loaded-player-database" class="header-notice scan-status" hidden></p>
         <p id="header-scan-status" class="header-notice scan-status" role="status"></p>
 
         <div class="header-career-row" id="career-details" hidden>
@@ -794,8 +800,11 @@
             </div>
             <div class="modal-submeta">
               <span id="modal-pos" class="player-positions"></span>
-              <span id="modal-club" class="text-muted">Club Name</span> &bull;
-              <span id="modal-nat" class="text-muted">Nationality</span>
+              <span class="profile-club-group">
+                <span id="modal-club" class="text-muted">Club Name</span>
+                <span id="modal-team-side" class="profile-team-side" hidden></span>
+              </span>
+              <span class="profile-nationality text-muted"><span aria-hidden="true">·</span><span id="modal-nat">Nationality</span></span>
             </div>
             <div id="modal-club-details" class="modal-submeta text-muted" hidden>
               <span id="modal-division" hidden></span>
@@ -1006,8 +1015,11 @@
           </div>
           <div class="modal-submeta">
             <span id="staff-modal-role" class="badge badge-pos">Coach</span>
-            <span id="staff-modal-club" class="text-muted">Club Name</span> &bull;
-            <span id="staff-modal-nat" class="text-muted">Nationality</span>
+            <span class="profile-club-group">
+              <span id="staff-modal-club" class="text-muted">Club Name</span>
+              <span id="staff-modal-team-side" class="profile-team-side" hidden></span>
+            </span>
+            <span class="profile-nationality text-muted"><span aria-hidden="true">·</span><span id="staff-modal-nat">Nationality</span></span>
           </div>
           <div class="modal-submeta player-personal-meta">
             <span id="staff-modal-age" class="text-muted">45 ปี</span>

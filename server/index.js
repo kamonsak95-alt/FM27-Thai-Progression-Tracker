@@ -194,10 +194,14 @@ function getRecentTrend(player, previousRound) {
   return predictDevelopmentTrend(player, deltaCA);
 }
 
+function findPreviousPlayerRound(snapshots, playerId) {
+  return snapshots.findLast(round => !round.compacted && round.players?.[playerId]?.ca > 0);
+}
+
 const TRANSFER_INTEREST_RANK = { low: 1, medium: 2, high: 3 };
 
 function estimateTransferInterest(player, meta) {
-  if (!meta?.myClub || player.club === meta.myClub) return null;
+  if (!meta?.myClub || meta.playerDatabase === 'both' || player.club === meta.myClub) return null;
   const target = meta.myClubRep;
   const reference = player.club ? player.clubRep : player.worldRep;
   if (![target, reference].every(value => Number.isFinite(value) && value > 0)) return null;
@@ -459,7 +463,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/scan' && req.method === 'POST') {
-    runScan().then(({ dump, ...result }) => {
+    runScan(query.database).then(({ dump, ...result }) => {
       let refCode = null;
       let historySaveFailed = false;
       if (result.ok) {
@@ -645,6 +649,9 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/squad-analysis') {
     const dump = getOrLoadDump();
+    if (dump?.meta?.playerDatabase === 'both') {
+      return sendJson(res, 200, { status: 'mixed-database' });
+    }
     const previousRound = dump?.meta?.myClub ? getProfileSnapshots(dump).findLast(round => !round.compacted) : null;
     return sendJson(res, 200, {
       ...analyzeSquad(dump, previousRound),
@@ -705,7 +712,7 @@ const server = http.createServer(async (req, res) => {
       }
       playerNationalities = [...nationalities.values()].sort((a, b) => a.localeCompare(b));
       playerDivisions = [...new Set(validPlayers.map(getPlayerDivision).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-      const club = dump.meta?.myClub?.trim();
+      const club = dump.meta?.playerDatabase === 'both' ? null : dump.meta?.myClub?.trim();
       const roster = club ? validPlayers.filter(player => player.club === club) : [];
       const firstTeam = roster.filter(player => player.teamType === 0);
       const clubDivisions = [...new Set((firstTeam.length ? firstTeam : roster)
@@ -729,9 +736,9 @@ const server = http.createServer(async (req, res) => {
           refCode
         );
       }
-      const previousRound = getProfileSnapshots(dump, store).findLast(round => !round.compacted);
+      const previousRounds = getProfileSnapshots(dump, store);
       cachedPlayersWithDeltas = deltas.map(p => {
-        const trend = getRecentTrend(p, previousRound);
+        const trend = getRecentTrend(p, findPreviousPlayerRound(previousRounds, p.id));
         return {
           ...p,
           trend,
@@ -856,12 +863,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     // My Club only
-    if (query.excludeMyClub === '1' && dump.meta?.myClub) {
+    if (query.excludeMyClub === '1' && dump.meta?.myClub && dump.meta?.playerDatabase !== 'both') {
       const club = dump.meta.myClub;
       result = result.filter(player => player.club !== club && player.ownerClub !== club);
     }
     if (query.myClub === '1' && dump.meta?.myClub) {
-      result = result.filter(p => p.club === dump.meta.myClub);
+      result = dump.meta.playerDatabase === 'both' ? [] : result.filter(p => p.club === dump.meta.myClub);
     }
     if (query.myClub === '1' && query.firstTeam === '1') {
       result = dump.meta?.myClub ? result.filter(player => player.teamType === 0) : [];
@@ -1003,7 +1010,7 @@ const server = http.createServer(async (req, res) => {
     const baseline = cachedPlayersWithDeltas?.find(p => p.id === id);
     const previousAttributes = decodeSnapshotAttributes(baseline?.previousAttributeValues);
     const snapshots = getProfileSnapshots(dump);
-    const previous = snapshots.findLast(round => !round.compacted);
+    const previous = findPreviousPlayerRound(snapshots, id);
     const firstCA = snapshots.find(round => round.players?.[id]?.ca > 0);
     const firstAttributes = snapshots.find(round => round.players?.[id]?.attributeValues);
     const comparison = round => {
@@ -1049,7 +1056,7 @@ const server = http.createServer(async (req, res) => {
     const query = Object.fromEntries(parsedUrl.searchParams.entries());
     const filterParams = {
       ...query,
-      myClub: dump.meta?.myClub || ''
+      myClub: dump.meta?.playerDatabase === 'both' ? '' : dump.meta?.myClub || ''
     };
     const keys = new Set(Object.values(STAFF_SKILL_GROUPS).flat().map(([key]) => key));
     const skills = [];
@@ -1075,6 +1082,17 @@ const server = http.createServer(async (req, res) => {
     const detail = getStaffDetail(dump?.staff || [], id);
     if (!detail) {
       return sendJson(res, 404, { error: 'ไม่พบข้อมูลทีมงาน' });
+    }
+    if (detail.club && detail.division) {
+      const sides = new Set();
+      for (const player of dump.players) {
+        if (getPlayerDivision(player) === detail.division) {
+          sides.add(player.gender === 1 ? 'women' : 'men');
+          if (sides.size > 1) break;
+        }
+      }
+      if (sides.size === 1) detail.teamSide = sides.values().next().value;
+      else if (!sides.size && /\bwomen['’]s\b/i.test(detail.division)) detail.teamSide = 'women';
     }
     return sendJson(res, 200, { staff: detail, refCode: cachedRefCode, scanId: dump.meta?.scanId });
   }

@@ -2149,6 +2149,7 @@ async function loadSquadAnalysis() {
       squadStatus.textContent = {
         'no-club': 'ยังระบุสโมสรที่คุณคุมไม่ได้',
         'no-scan': 'กดโหลดข้อมูลเกมเพื่อเริ่มวิเคราะห์ทีม',
+        'mixed-database': 'เลือกฐานนักเตะชายหรือหญิงให้ตรงกับทีมที่คุม แล้วโหลดข้อมูลใหม่เพื่อวิเคราะห์ทีม',
         empty: 'ยังไม่พบนักเตะของสโมสรนี้ในผลสแกน'
       }[data.status];
       if (data.status === 'empty') {
@@ -2812,6 +2813,13 @@ async function loadStatus() {
   try {
     const res = await fetch('/api/status');
     const data = await res.json();
+    const databaseLabel = document.getElementById('loaded-player-database');
+    const database = data.meta?.playerDatabase;
+    const databaseName = { men: 'ชาย', women: 'หญิง', both: 'ชายและหญิง' }[database];
+    databaseLabel.hidden = !databaseName;
+    databaseLabel.textContent = databaseName
+      ? `ฐานที่เปิดอยู่ · นักเตะ${databaseName}${database === 'both' ? ' · เลือกฐานเดียวเพื่อดูนักเตะทีมเราและวิเคราะห์ทีม' : ''}`
+      : '';
     activeAutoCompactSave = typeof data.historyAutoCompact === 'boolean'
       ? { refCode: data.refCode, autoCompact: data.historyAutoCompact } : null;
     activeAutoCompactLabel.hidden = !activeAutoCompactSave;
@@ -3384,6 +3392,9 @@ const COPY_NAME_BUTTON_HTML = '<span class="copy-icon" aria-hidden="true"><svg w
     document.getElementById('modal-positions').open = !window.matchMedia('(max-width: 600px)').matches;
     const club = player.club?.trim();
     document.getElementById('modal-club').textContent = club || 'ไร้สังกัด';
+    const teamSide = document.getElementById('modal-team-side');
+    teamSide.textContent = `${club ? 'ทีม' : 'นักเตะ'}${player.gender === 1 ? 'หญิง' : 'ชาย'}`;
+    teamSide.hidden = false;
     const ownerClub = typeof player.ownerClub === 'string' ? player.ownerClub.trim() : '';
     const division = typeof player.div === 'string' ? player.div.trim() : '';
     const ownerClubLabel = document.getElementById('modal-owner-club');
@@ -3759,13 +3770,15 @@ function renderStaffComparison(left, right) {
 async function triggerScan() {
   if (compareDialog.open) compareDialog.close();
   el.btnScan.disabled = true;
+  const databaseSelect = document.getElementById('scan-database');
+  databaseSelect.disabled = true;
   const scanStatus = document.getElementById('header-scan-status');
   scanStatus.classList.remove('text-red');
   el.btnScanText.textContent = 'กำลังโหลดข้อมูล…';
   scanStatus.textContent = 'กำลังตรวจจับเซฟและอ่านข้อมูลจาก FM27';
 
   try {
-    const res = await fetch('/api/scan', { method: 'POST' });
+    const res = await fetch(`/api/scan?database=${encodeURIComponent(databaseSelect.value)}`, { method: 'POST' });
     const data = await res.json();
     if (data.ok) {
       playerListRequest?.abort();
@@ -3793,6 +3806,7 @@ async function triggerScan() {
     scanStatus.textContent = 'เชื่อมต่อ Tracker ไม่สำเร็จ ลองโหลดอีกครั้ง หากยังเจอปัญหาให้เปิด Tracker ใหม่';
   } finally {
     el.btnScan.disabled = false;
+    databaseSelect.disabled = false;
     el.btnScanText.textContent = 'โหลดข้อมูลเกม (FM27)';
   }
 }
@@ -4494,6 +4508,8 @@ function closeStaffModal() {
 
 async function openStaffModal(id, opener = document.activeElement) {
   if (!el.staffModal) return;
+  const teamSide = document.getElementById('staff-modal-team-side');
+  teamSide.hidden = true;
   staffProfileRequest?.abort();
   const request = new AbortController();
   staffProfileRequest = request;
@@ -4562,6 +4578,8 @@ async function openStaffModal(id, opener = document.activeElement) {
 
     el.staffModalClub.hidden = !s.club;
     el.staffModalClub.textContent = s.club || '';
+    teamSide.textContent = s.teamSide === 'women' ? 'ทีมหญิง' : 'ทีมชาย';
+    teamSide.hidden = !s.teamSide;
 
     const skills = s.keySkills ?? {};
     const specialties = {

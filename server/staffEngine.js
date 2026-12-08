@@ -728,6 +728,7 @@ function getStaffDetail(staffList, id) {
   return {
     ...norm,
     wageEstimate: staffWageEstimate(s, staffList),
+    division: typeof s.div === 'string' ? s.div.trim() : '',
     birthYear: Number.isInteger(s.birthYear) && s.birthYear > 0 ? s.birthYear : null,
     attrGroups,
     roleAnalysis: ROLES_DEF.filter(role => Object.hasOwn(STAFF_ROLE_KEYS, role.id)).map(role => ({

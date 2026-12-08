@@ -564,6 +564,7 @@ function buildSnapshotPlayerMap(players) {
     };
     const attributeValues = encodeSnapshotAttributes(p.attrs);
     if (attributeValues) snapshot.attributeValues = attributeValues;
+    if (p.gender === 1) snapshot.gender = 1;
     playerMap[String(p.id)] = snapshot;
   }
   return playerMap;
@@ -595,7 +596,16 @@ function saveSnapshot(gameDate, players, manager = '', club = '', refCode = '', 
 
   if (existingIdx >= 0) {
     const existing = store.snapshots[existingIdx];
-    let isIdentical = (existing.totalPlayers === players.length) &&
+    const hasWomen = players.some(player => player?.gender === 1);
+    const hasMen = players.some(player => player && player.gender !== 1);
+    if (hasMen !== hasWomen) {
+      for (const [id, player] of Object.entries(existing.players || {})) {
+        if ((player.gender === 1 ? !hasWomen : !hasMen) && !Object.hasOwn(playerMap, id)) {
+          playerMap[id] = player;
+        }
+      }
+    }
+    let isIdentical = (existing.totalPlayers === Math.max(players.length, Object.keys(playerMap).length)) &&
       (existing.manager === manager) &&
       (existing.club === club) &&
       (!confirmedScan || existing.confirmedScan === confirmedScan);
@@ -611,7 +621,7 @@ function saveSnapshot(gameDate, players, manager = '', club = '', refCode = '', 
           const np = playerMap[k];
           const op = oldP[k];
           if (!op || op.ca !== np.ca || op.pa !== np.pa || op.club !== np.club || op.pos !== np.pos || op.age !== np.age ||
-              op.attributeValues !== np.attributeValues) {
+              op.attributeValues !== np.attributeValues || op.gender !== np.gender) {
             isIdentical = false;
             break;
           }
@@ -632,7 +642,7 @@ function saveSnapshot(gameDate, players, manager = '', club = '', refCode = '', 
     club,
     saveKey,
     careerId,
-    totalPlayers: players.length,
+    totalPlayers: Math.max(players.length, Object.keys(playerMap).length),
     players: playerMap
   };
   if (confirmedScan) snapObj.confirmedScan = confirmedScan;
