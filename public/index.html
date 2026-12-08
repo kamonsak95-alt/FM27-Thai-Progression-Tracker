@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FM27 Scout &amp; Tracker</title>
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=1.0.55">
-  <link rel="apple-touch-icon" href="icon.svg?v=1.0.55">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=1.0.57">
+  <link rel="apple-touch-icon" href="icon.svg?v=1.0.57">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap-grid.min.css">
-  <link rel="stylesheet" href="style.css?v=1.0.55">
+  <link rel="stylesheet" href="style.css?v=1.0.57">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
     <div class="header-container">
       <div class="brand">
         <div class="brand-logo">
-          <img src="icon.svg?v=1.0.55" alt="FM27 Tracker Logo" class="brand-logo-img">
+          <img src="icon.svg?v=1.0.57" width="48" height="48" alt="" class="brand-logo-img">
         </div>
         <div>
           <h1 class="brand-title">FM27 Scout &amp; Tracker</h1>
@@ -28,7 +28,7 @@
       </div>
 
       <!-- Segmented Navigation Tabs -->
-      <nav class="header-nav-tabs">
+      <nav class="header-nav-tabs" aria-label="หน้าหลักของ Tracker">
         <button type="button" id="tab-btn-players" class="nav-tab-btn active">
           นักเตะ
         </button>
@@ -67,14 +67,15 @@
             <svg class="theme-toggle-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07M12 6l-2-2m2 2 2-2M12 18l-2 2m2-2 2 2M6 12l-2-2m2 2-2 2M18 12l-2-2m-2 2 2 2"/></svg>
             <span>คริสต์มาส</span>
           </button>
-          <a class="btn btn-secondary btn-sm" href="https://discord.gg/gDp5cvUfk3" target="_blank" rel="noopener noreferrer" style="text-decoration: none;">เข้าร่วม Discord</a>
           <div class="header-scan-action">
+            <a class="btn btn-secondary btn-sm" href="https://discord.gg/gDp5cvUfk3" target="_blank" rel="noopener noreferrer">เข้าร่วม Discord</a>
             <button id="btn-scan" class="btn btn-primary" aria-describedby="new-save-notice"
               title="โหลดข้อมูลล่าสุดจากเกม FM27 ที่กำลังเปิดอยู่ (ตรวจจับเซฟอัตโนมัติ)">
               <span id="btn-scan-text">โหลดข้อมูลเกม (FM27)</span>
             </button>
           </div>
         </div>
+        <p id="header-scan-status" class="header-notice scan-status" role="status"></p>
 
         <div class="header-career-row" id="career-details" hidden>
           <div class="info-pill manager-pill" id="manager-badge" title="ผู้จัดการทีม / กุนซือ (Gaffer)">
@@ -504,15 +505,15 @@
           </colgroup>
           <thead>
             <tr>
-              <th data-sort="name" class="sortable col-name" title="ชื่อนักเตะและสัญชาติ">นักเตะ</th>
-              <th data-sort="age" class="sortable text-center" title="อายุ (ปี)">อายุ</th>
-              <th data-sort="pos" class="sortable text-center" title="ตำแหน่งที่เล่นได้">ตำแหน่ง</th>
-              <th data-sort="club" class="sortable player-table-secondary" title="สโมสรปัจจุบัน">สโมสร</th>
-              <th data-sort="ca" class="sortable text-center active-sort desc" aria-sort="descending" title="Current Ability (ค่าพลังปัจจุบัน 1-200)">CA</th>
-              <th data-sort="pa" class="sortable text-center" title="Potential Ability (ศักยภาพสูงสุด 1-200)">PA</th>
-              <th data-sort="trendScore" class="sortable text-center player-table-secondary" title="แนวโน้มพัฒนาการประเมินจากอายุและช่องว่าง CA/PA">แนวโน้ม</th>
-              <th id="player-ca-comparison-heading" data-sort="deltaCA" class="sortable text-right" aria-describedby="player-comparison-basis">CA เทียบรอบแรก</th>
-              <th scope="col" data-sort="transferInterest" class="sortable text-center player-table-secondary" title="ประเมินความสนใจย้ายมาทีมเราจากส่วนต่างชื่อเสียง ผลจริงขึ้นอยู่กับการเจรจาในเกม">สนใจย้ายทีม</th>
+              <th data-sort="name" class="sortable col-name" title="ชื่อนักเตะและสัญชาติ"><button type="button" class="table-sort-button">นักเตะ</button></th>
+              <th data-sort="age" class="sortable text-center" title="อายุ (ปี)"><button type="button" class="table-sort-button">อายุ</button></th>
+              <th data-sort="pos" class="sortable text-center" title="ตำแหน่งที่เล่นได้"><button type="button" class="table-sort-button">ตำแหน่ง</button></th>
+              <th data-sort="club" class="sortable player-table-secondary" title="สโมสรปัจจุบัน"><button type="button" class="table-sort-button">สโมสร</button></th>
+              <th data-sort="ca" class="sortable text-center active-sort desc" aria-sort="descending" title="Current Ability (ค่าพลังปัจจุบัน 1-200)"><button type="button" class="table-sort-button">CA</button></th>
+              <th data-sort="pa" class="sortable text-center" title="Potential Ability (ศักยภาพสูงสุด 1-200)"><button type="button" class="table-sort-button">PA</button></th>
+              <th data-sort="trendScore" class="sortable text-center player-table-secondary" title="แนวโน้มพัฒนาการประเมินจากอายุและช่องว่าง CA/PA"><button type="button" class="table-sort-button">แนวโน้ม</button></th>
+              <th id="player-ca-comparison-heading" data-sort="deltaCA" class="sortable text-right" aria-describedby="player-comparison-basis"><button type="button" class="table-sort-button">CA เทียบรอบแรก</button></th>
+              <th scope="col" data-sort="transferInterest" class="sortable text-center player-table-secondary" title="ประเมินความสนใจย้ายมาทีมเราจากส่วนต่างชื่อเสียง ผลจริงขึ้นอยู่กับการเจรจาในเกม"><button type="button" class="table-sort-button">สนใจย้ายทีม</button></th>
               <th scope="col" data-sort="value" class="sortable text-right player-table-secondary money-heading"><button type="button" class="table-sort-button" title="มูลค่าประเมินในตลาด">มูลค่า</button></th>
               <th scope="col" data-sort="askingPriceEstimate" class="sortable text-right player-table-secondary money-heading">
                 <button type="button" class="table-sort-button" aria-label="เรียงตามค่าซื้อขั้นต่ำ" title="เรียงตามราคาต่ำสุดของช่วงค่าซื้อ">ค่าซื้อ (ประมาณ)</button>
@@ -1114,7 +1115,8 @@
   </div>
 
   <!-- Scan Notification Toast -->
-  <div id="toast" class="toast" style="display:none;"></div>
+  <div id="toast" class="toast" hidden></div>
+  <div id="toast-announcement" class="visually-hidden" role="status"></div>
 
   <dialog id="feedback-dialog" class="feedback-dialog" aria-labelledby="feedback-heading">
     <form id="feedback-form">
@@ -1202,7 +1204,7 @@
   </dialog>
   <script src="squad-formation.js?v=1.0.51-role-review"></script>
   <script src="vendor/html2canvas-pro/html2canvas-pro.min.js"></script>
-  <script src="app.js?v=1.0.55"></script>
+  <script src="app.js?v=1.0.57"></script>
   <script src="replacement.js?v=1.0.52"></script>
 </body>
 </html>

@@ -775,63 +775,121 @@ function refreshStaffFilters() {
   loadStaff();
 }
 
+function filterChip(label, remove, focusTarget) {
+  const chip = document.createElement('button');
+  chip.textContent = label;
+  chip.type = 'button';
+  chip.setAttribute('aria-label', `เอาตัวกรอง ${label} ออก`);
+  const mark = document.createElement('span');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.textContent = ' ×';
+  chip.append(mark);
+  chip.addEventListener('click', () => {
+    remove();
+    focusTarget.focus({ preventScroll: true });
+  });
+  return chip;
+}
+
 function getStaffExtraFilters() {
   const params = new URLSearchParams();
-  const labels = [];
+  const filters = [];
+  const add = (label, remove) => filters.push([label, remove]);
+  if (stateStaff.q.trim()) add(`ค้นหา “${stateStaff.q.trim()}”`, () => el.btnClearStaffSearch.click());
   if (stateStaff.excludeMyClub) {
     params.set('excludeMyClub', '1');
-    labels.push('นอกสโมสรเรา');
+    add('นอกสโมสรเรา', () => { stateStaff.excludeMyClub = false; refreshStaffFilters(); });
   }
   const wage = Number(getTransferFilterValue(staffWage));
   if (wage) {
     params.set('maxWage', wage);
-    labels.push(`ค่าเหนื่อย ≤ ${formatWage(wage, '–', true)}`);
+    add(`ค่าเหนื่อย ≤ ${formatWage(wage, '–', true)}`, () => {
+      setMoneyFilterValue(staffWage, '');
+      refreshStaffFilters();
+    });
   }
   if (staffTrainingStars.value) {
     params.set('training', staffTraining.value);
     params.set('minTrainingStars', staffTrainingStars.value);
-    labels.push(`${staffTraining.selectedOptions[0].textContent} ≥ ${staffTrainingStars.value} ดาว`);
+    add(`${staffTraining.selectedOptions[0].textContent} ≥ ${staffTrainingStars.value} ดาว`, () => {
+      staffTraining.value = '';
+      staffTrainingStars.value = '';
+      refreshStaffFilters();
+    });
   }
   const skills = new Map(Object.values(staffOptions?.skills ?? {}).flat());
   for (const [key, minimum] of staffSkills) {
     params.append('skill', `${key}:${minimum}`);
     const label = (skills.get(key) || key).split(' (')[0];
-    labels.push(`${label} ≥ ${minimum}`);
+    add(`${label} ≥ ${minimum}`, () => { staffSkills.delete(key); refreshStaffFilters(); });
   }
   const staffSkillsBtn = document.getElementById('open-staff-skills');
   if (staffSkillsBtn) staffSkillsBtn.textContent = staffSkills.size ? `ทักษะทีมงาน (${staffSkills.size})` : 'ทักษะทีมงาน';
-  if (stateStaff.q.trim()) labels.unshift(`ค้นหา “${stateStaff.q.trim()}”`);
+  const presetRole = { five_star: 'cat:coaching', hoyd: 'hoyd', diamond_scout: 'scout', god_physio: 'physio' }[stateStaff.preset];
+  const presetStatus = stateStaff.preset === 'free_agents' ? 'unemployed' : null;
   if (stateStaff.preset !== 'all') {
     const preset = document.querySelector(`[data-staff-preset="${CSS.escape(stateStaff.preset)}"]`);
-    if (preset) labels.push(preset.textContent.trim());
+    if (preset) add(preset.textContent.trim(), () => {
+      const resetRole = presetRole && el.filterStaffRole.value === presetRole;
+      if (stateStaff.status === presetStatus) {
+        stateStaff.status = el.filterStaffStatus.value = 'any';
+      }
+      stateStaff.preset = 'all';
+      document.querySelectorAll('[data-staff-preset]').forEach(button =>
+        button.classList.toggle('active', button.dataset.staffPreset === 'all'));
+      if (resetRole) {
+        stateStaff.category = stateStaff.role = el.filterStaffRole.value = 'all';
+        if (stateStaff.sort === 'roleSkill') {
+          stateStaff.sort = 'ca';
+          stateStaff.order = 'desc';
+          updateStaffSortHeaders();
+        }
+      }
+      refreshStaffFilters();
+    });
   }
   for (const id of ['filter-staff-role', 'filter-staff-status', 'filter-staff-rep']) {
     const select = document.getElementById(id);
-    if (select.selectedIndex > 0) labels.push(select.selectedOptions[0].textContent.trim());
+    if ((select === el.filterStaffRole && select.value === presetRole) ||
+        (select === el.filterStaffStatus && select.value === presetStatus)) continue;
+    if (select.selectedIndex > 0) add(select.selectedOptions[0].textContent.trim(), () => {
+      select.selectedIndex = 0;
+      if (select === el.filterStaffRole) {
+        stateStaff.role = stateStaff.category = 'all';
+        if (stateStaff.sort === 'roleSkill') {
+          stateStaff.sort = 'ca';
+          stateStaff.order = 'desc';
+          updateStaffSortHeaders();
+        }
+        refreshStaffFilters();
+      } else select.dispatchEvent(new Event('change'));
+    });
   }
-  for (const [label, min, max, defaultMax] of [
-    ['อายุ', stateStaff.minAge, stateStaff.maxAge, 80],
-    ['CA', stateStaff.minCA, stateStaff.maxCA, 200],
-    ['PA', stateStaff.minPA, stateStaff.maxPA, 200]
+  for (const [label, key, defaultMin, defaultMax] of [
+    ['อายุ', 'Age', 15, 80], ['CA', 'CA', 1, 200], ['PA', 'PA', 1, 200]
   ]) {
-    if (min !== (label === 'อายุ' ? 15 : 1) || max !== defaultMax) labels.push(`${label} ${min}–${max}`);
+    const min = stateStaff['min' + key], max = stateStaff['max' + key];
+    if (min === defaultMin && max === defaultMax) continue;
+    const text = `${label} ${min}–${max}`;
+    add(text, () => {
+      stateStaff['min' + key] = defaultMin;
+      stateStaff['max' + key] = defaultMax;
+      syncStaffRanges();
+      refreshStaffFilters();
+    });
   }
   const preferredRoleAvailable = stateStaff.role !== 'all';
   document.getElementById('staff-preferred-role-option').hidden = !preferredRoleAvailable;
   if (!preferredRoleAvailable) staffPreferredRole.checked = false;
   if (staffPreferredRole.checked) {
     params.set('includePreferredRole', '1');
-    labels.push('รวมคนที่สนใจทำตำแหน่งนี้');
+    add('รวมคนที่สนใจทำตำแหน่งนี้', () => { staffPreferredRole.checked = false; refreshStaffFilters(); });
   }
-  const canReset = labels.length || document.getElementById('saved-staff-search').dataset.selected || stateStaff.sort !== 'ca' || stateStaff.order !== 'desc';
+  const canReset = filters.length || document.getElementById('saved-staff-search').dataset.selected || stateStaff.sort !== 'ca' || stateStaff.order !== 'desc';
   document.getElementById('clear-staff-extras').disabled = !canReset;
   const summary = document.getElementById('staff-active-filters');
-  document.getElementById('staff-filter-summary').hidden = !labels.length;
-  summary.replaceChildren(...labels.map(label => {
-    const chip = document.createElement('span');
-    chip.textContent = label;
-    return chip;
-  }));
+  document.getElementById('staff-filter-summary').hidden = !filters.length;
+  summary.replaceChildren(...filters.map(([label, remove]) => filterChip(label, remove, el.filterStaffSearch)));
   return params;
 }
 
@@ -1903,57 +1961,122 @@ function updatePlayerSortHeaders() {
 }
 
 function updatePlayerFilterSummary() {
-  const labels = [];
-  if (state.role) labels.push(state.role);
-  if (state.q.trim()) labels.push(`ค้นหา “${state.q.trim()}”`);
+  const filters = [];
+  const add = (label, remove) => filters.push([label, remove]);
+  const refresh = () => { state.page = 1; loadPlayers(); };
+  if (state.role) add(state.role, () => {
+    const role = document.getElementById('player-role');
+    role.value = '';
+    role.dispatchEvent(new Event('change'));
+  });
+  if (state.q.trim()) add(`ค้นหา “${state.q.trim()}”`, () => el.btnClearSearch.click());
   if (state.pos !== 'ALL') {
-    const positions = state.pos.split(',').map(code =>
-      document.querySelector(`.pitch-btn[data-pos="${code}"] .pitch-btn-label`)?.textContent.trim() || code);
-    labels.push(`ตำแหน่ง ${positions.join(', ')}`);
-    if (state.natOnly) labels.push('ตำแหน่งถนัดเท่านั้น');
+    for (const code of state.pos.split(',')) {
+      const label = document.querySelector(`.pitch-btn[data-pos="${code}"] .pitch-btn-label`)?.textContent.trim() || code;
+      add(`ตำแหน่ง ${label}`, () => {
+        state.selectedPitchPositions.delete(code);
+        state.pos = state.pos.split(',').filter(position => position !== code).join(',') || 'ALL';
+        if (state.pos === 'ALL') {
+          state.natOnly = false;
+          el.checkNatOnly.checked = false;
+        }
+        updatePitchUI();
+        refresh();
+      });
+    }
   }
-  if (footFilter.value) labels.push('เท้าถนัด '+footLabels.get(footFilter.value));
+  if (state.natOnly) add('ตำแหน่งถนัดเท่านั้น', () => {
+    el.checkNatOnly.checked = false;
+    state.natOnly = false;
+    refresh();
+  });
+  if (footFilter.value) add('เท้าถนัด '+footLabels.get(footFilter.value), () => {
+    footFilter.value = '';
+    refresh();
+  });
   for (const [term, value] of attributeFilters) {
     const [key, bound] = term.split(':');
-    labels.push(`${bound ? hiddenFilterLabels[key] : key} ${bound === 'max' ? '≤' : '≥'} ${value}`);
+    add(`${bound ? hiddenFilterLabels[key] : key} ${bound === 'max' ? '≤' : '≥'} ${value}`, () => {
+      attributeFilters.delete(term);
+      refresh();
+    });
   }
-  if (myDivisionFilter.checked) labels.push(myDivision ? `ลีกทีมที่คุม · ${myDivision}` : 'ลีกทีมที่คุม · ไม่พบข้อมูลลีก');
-  else if (selectedDivisions.size) labels.push(`ลีก ${[...selectedDivisions].join(', ')}`);
+  if (myDivisionFilter.checked) add(myDivision ? `ลีกทีมที่คุม · ${myDivision}` : 'ลีกทีมที่คุม · ไม่พบข้อมูลลีก', () => {
+    myDivisionFilter.checked = false;
+    myDivisionFilter.dispatchEvent(new Event('change'));
+  });
+  else for (const division of selectedDivisions) add(`ลีก ${division}`, () => {
+    selectedDivisions.delete(division);
+    renderDivisionOptions();
+    refresh();
+  });
   for (const [key, field] of transferFilters) {
     const value = getTransferFilterValue(field);
     if (!value) continue;
-    if (key === 'maxValue') labels.push(`มูลค่า ≤ ${formatCurrency(Number(value), true)}`);
-    if (key === 'maxWage') labels.push(`ค่าเหนื่อย ≤ ${formatWage(Number(value), '–', true)}`);
-    if (key === 'transferStatus') labels.push(transferLabels.get(value));
-    if (key === 'contractMonths') labels.push(`สัญญาหมดภายใน ${value} เดือน`);
+    const label = key === 'maxValue' ? `มูลค่า ≤ ${formatCurrency(Number(value), true)}`
+      : key === 'maxWage' ? `ค่าเหนื่อย ≤ ${formatWage(Number(value), '–', true)}`
+      : key === 'transferStatus' ? transferLabels.get(value) : `สัญญาหมดภายใน ${value} เดือน`;
+    add(label, () => {
+      if (field.dataset.moneyFilter) setMoneyFilterValue(field, '');
+      else field.value = '';
+      refresh();
+    });
   }
-  if (state.excludeMyClub) labels.push('นักเตะนอกทีม');
-  if (selectedNationality) labels.push(`สัญชาติ ${selectedNationality}`);
-  if (state.preset !== 'all') {
-    const preset = document.querySelector(`[data-preset="${state.preset}"]`);
-    if (preset) labels.push(preset.textContent.trim());
+  const wonderkids = state.preset === 'wonderkids';
+  if (state.excludeMyClub) add('นักเตะนอกทีม', () => { state.excludeMyClub = false; refresh(); });
+  if (selectedNationality) add(`สัญชาติ ${selectedNationality}`, () => clearNationality.click());
+  if (state.preset && state.preset !== 'all') {
+    const preset = document.querySelector(`[data-preset="${CSS.escape(state.preset)}"]`)
+      ?? document.querySelector('#player-development-preset option:checked');
+    if (preset) add(preset.textContent.trim(), () => {
+      const { minAge, maxAge, minPA, maxPA } = state;
+      if (state.preset === 'growth' && state.sort === playerGrowthSort.value) {
+        state.sort = 'ca';
+        state.order = 'desc';
+        updatePlayerSortHeaders();
+      }
+      Object.assign(state, { preset: 'all', firstTeam: false, trend: '' });
+      const age = wonderkids && minAge === 15 && maxAge === 21 ? [15, 45] : [minAge, maxAge];
+      const pa = wonderkids && minPA === 150 && maxPA === 200 ? [1, 200] : [minPA, maxPA];
+      for (const [key, [min, max]] of [['Age', age], ['PA', pa]]) {
+        state['min' + key] = el['min' + key].value = min;
+        state['max' + key] = el['max' + key].value = max;
+        el['val' + key].textContent = `${min} - ${max}`;
+      }
+      refresh();
+    });
   }
-  if (state.preset === 'myclub' && state.firstTeam) labels.push('เฉพาะชุดใหญ่');
-  if (state.minAge !== 15 || state.maxAge !== (state.preset === 'wonderkids' ? 21 : 45)) {
-    labels.push(`อายุ ${state.minAge}–${state.maxAge} ปี`);
+  if (state.preset === 'myclub' && state.firstTeam) add('เฉพาะชุดใหญ่', () => {
+    state.firstTeam = false;
+    refresh();
+  });
+  for (const [label, key, defaultMin, defaultMax, unit] of [
+    ['อายุ', 'Age', 15, wonderkids ? 21 : 45, ' ปี'],
+    ['CA', 'CA', 1, 200, ''], ['PA', 'PA', wonderkids ? 150 : 1, 200, '']
+  ]) {
+    const min = state['min' + key], max = state['max' + key];
+    if (min === defaultMin && max === defaultMax) continue;
+    const text = `${label} ${min}–${max}${unit}`;
+    add(text, () => {
+      el['min' + key].value = defaultMin;
+      el['max' + key].value = defaultMax;
+      el['max' + key].dispatchEvent(new Event('change'));
+    });
   }
-  if (state.minCA !== 1 || state.maxCA !== 200) labels.push(`CA ${state.minCA}–${state.maxCA}`);
-  if (state.minPA !== (state.preset === 'wonderkids' ? 150 : 1) || state.maxPA !== 200) {
-    labels.push(`PA ${state.minPA}–${state.maxPA}`);
-  }
-  const canReset = labels.length || state.natOnly || state.baseline || state.sort !== 'ca' || state.order !== 'desc'
+  if (state.baseline) add(`เทียบรอบ ${formatGameDate(state.baseline)}`, () => {
+    el.selectBaseline.value = '';
+    el.selectBaseline.dispatchEvent(new Event('change'));
+  });
+  const canReset = filters.length || state.sort !== 'ca' || state.order !== 'desc'
     || playerGrowthSort.value !== 'deltaCA'
     || document.getElementById('saved-player-search').dataset.selected;
   const summary = document.getElementById('player-filter-summary');
-  summary.hidden = !labels.length;
+  summary.hidden = !filters.length;
   document.getElementById('clear-player-filters').disabled = !canReset;
   const attrBtn = document.getElementById('open-attribute-filters');
   if (attrBtn) attrBtn.textContent = attributeFilters.size ? `Attributes (${attributeFilters.size})` : 'Attributes';
-  document.getElementById('player-filter-values').replaceChildren(...labels.map(label => {
-    const chip = document.createElement('span');
-    chip.textContent = label;
-    return chip;
-  }));
+  document.getElementById('player-filter-values').replaceChildren(...filters.map(([label, remove]) =>
+    filterChip(label, remove, el.filterSearch)));
 }
 
 function applyPreset(preset) {
@@ -2006,6 +2129,8 @@ function switchTab(tab) {
     ['squad', document.getElementById('tab-btn-squad'), squadSection]
   ]) {
     button.classList.toggle('active', key === tab);
+    if (key === tab) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
     section.style.display = key === 'squad' ? '' : key === tab ? 'block' : 'none';
   }
   squadSection.hidden = tab !== 'squad';
@@ -2281,7 +2406,10 @@ function initFormationView(view, { formationPlayers, hasSquadTypes }) {
     lineup.innerHTML = slots.map(({ position, role, starter, reserve, sharedReserves }, index) => `<tr>
       <th scope="row"><button type="button" data-slot="${index}" aria-label="ช่อง ${index + 1} · ${labels.get(position)}">${position} <small>${index + 1}</small></button>
         ${role ? `<small class="formation-row-role">${escapeHtml(role)}</small>` : ''}</th>
-      <td>${playerCell(starter, 'ขาดตัวจริง', role, position)}</td>
+      <td>${playerCell(starter, 'ขาดตัวจริง', role, position)}${
+        Number.isFinite(starter?.roleScore) && Number.isFinite(reserve?.roleScore) && reserve.roleScore > starter.roleScore
+          ? `<small class="text-muted">${starter.natural && !reserve.natural ? 'ตัวจริงถนัดตำแหน่งนี้ · ' : ''}จัดจากความเหมาะสมทั้ง 11 ตำแหน่ง</small>` : ''
+      }</td>
       <td>${playerCell(reserve, sharedReserves.length ? 'ใช้สำรองร่วม' : '–', role, position)}</td>
     </tr>`).join('');
     renderSelection();
@@ -2443,7 +2571,7 @@ function renderStaffContractPlan(contracts, horizon) {
         <td><button type="button" class="player-name player-name-button" data-squad-staff-profile="${Number(person.id)}">${escapeHtml(person.name)}</button></td>
         <td>${escapeHtml(person.role)}</td><td>${formatGameDate(person.end)}</td>
         <td>${formatWage(person.wage, '–', true)}</td>
-        <td><button type="button" class="btn btn-secondary btn-sm" data-staff-replacement="${escapeHtml(person.roleId)}"
+        <td><button type="button" class="btn btn-secondary btn-sm" aria-label="หาคนแทน ${escapeHtml(person.name)}" data-staff-replacement="${escapeHtml(person.roleId)}"
           data-role-label="${escapeHtml(person.role)}">หาคนแทน</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p>ไม่มีทีมงานหมดสัญญาในช่วงนี้</p>'}`;
 }
@@ -2505,7 +2633,7 @@ function renderLeagueCA(league, club) {
   const rank = own && league.teams.length > 1 ? `อันดับ ${own.rank} จาก ${league.teams.length} ทีม` : 'ข้อมูลยังไม่พอเทียบอันดับ';
   const rows = [...league.teams, ...league.unrankedClubs.map(club => ({ club }))];
   return `<details class="league-ca-card">
-    <summary>
+    <summary aria-label="CA เฉลี่ยชุดใหญ่ ${own?.average.toFixed(2) ?? 'ไม่ระบุ'} · ${rank} · ดูตารางลีก">
       <span><strong>CA เฉลี่ยชุดใหญ่</strong><small>${escapeHtml(league.division)}</small></span>
       <span><strong>${own?.average.toFixed(2) ?? '–'}</strong><small>${rank}</small></span>
     </summary>
@@ -2962,6 +3090,7 @@ async function loadPlayers() {
     params.set('myClub', '1');
     if (state.firstTeam) params.set('firstTeam', '1');
   }
+  updatePlayerFilterSummary();
   try {
     const ref = state.refCode;
     if (ref?.startsWith('#') && !serverShortlists.has(ref)) {
@@ -3016,7 +3145,6 @@ async function loadPlayers() {
     }
 
     state.total = data.total || 0;
-    updatePlayerFilterSummary();
     state.totalPages = data.totalPages || 1;
     state.page = data.page || 1;
 
@@ -3032,7 +3160,7 @@ async function loadPlayers() {
     el.btnNextPage.disabled = state.page >= state.totalPages;
 
     const comparisonDate = data.baselineDate && data.baselineDate !== state.gameDate ? data.baselineDate : '';
-    playerComparisonHeading.textContent = comparisonDate ? 'CA เทียบรอบที่เลือก' : 'CA เทียบรอบแรก';
+    playerComparisonHeading.querySelector('button').textContent = comparisonDate ? 'CA เทียบรอบที่เลือก' : 'CA เทียบรอบแรก';
     document.getElementById('player-comparison-basis').textContent = comparisonDate
       ? `เทียบ CA กับรอบ ${formatGameDate(comparisonDate)}`
       : 'เทียบ CA กับรอบแรกที่พบนักเตะแต่ละคน';
@@ -3040,7 +3168,7 @@ async function loadPlayers() {
   } catch (err) {
     if (request.signal.aborted) return;
     console.error('Failed to load players:', err);
-    el.tableBody.innerHTML = `<tr><td colspan="12" class="text-center py-8 text-red">เกิดข้อผิดพลาดในการโหลดข้อมูล</td></tr>`;
+    el.tableBody.innerHTML = `<tr><td colspan="12" class="text-center py-8 text-red">${listLoadError('นักเตะ')}</td></tr>`;
   } finally {
     if (playerListRequest === request) {
       playerListRequest = null;
@@ -3067,11 +3195,19 @@ const transferInterestLabels = new Map([
   ['high', 'สูง'], ['medium', 'ปานกลาง'], ['low', 'ต่ำ']
 ]);
 
+function listLoadError(label) {
+  return `โหลดรายชื่อ${label}ไม่สำเร็จ ลองเปลี่ยนตัวกรองเพื่อโหลดอีกครั้ง`;
+}
+
+function noFilterMatches(label) {
+  return `ไม่พบ${label}ที่ตรงกับเงื่อนไข ลองเอาตัวกรองออกจากแถบเหนือผลค้นหา`;
+}
+
 function renderTable(players, comparisonDate, refCode) {
   if (players.length === 0) {
     const message = state.preset === 'shortlist' && !readShortlist(refCode).length
       ? 'ยังไม่มีนักเตะใน Shortlist ของเซฟนี้ กดดาวข้างชื่อนักเตะเพื่อเพิ่ม'
-      : 'ไม่พบข้อมูลนักเตะที่ตรงกับเงื่อนไข';
+      : noFilterMatches('นักเตะ');
     el.tableBody.innerHTML = `<tr><td colspan="12" class="text-center py-8 text-muted">${message}</td></tr>`;
     return;
   }
@@ -3629,8 +3765,10 @@ function renderStaffComparison(left, right) {
 async function triggerScan() {
   if (compareDialog.open) compareDialog.close();
   el.btnScan.disabled = true;
-  el.btnScanText.textContent = 'กำลังตรวจจับเซฟและโหลดข้อมูลจาก FM27 (เวลาโหลดขึ้นอยู่กับขนาดฐานข้อมูล)';
-  showToast('🚀 กำลังเชื่อมต่อ FM27 และตรวจจับเซฟเกม กรุณารอสักครู่...');
+  const scanStatus = document.getElementById('header-scan-status');
+  scanStatus.classList.remove('text-red');
+  el.btnScanText.textContent = 'กำลังโหลดข้อมูล…';
+  scanStatus.textContent = 'กำลังตรวจจับเซฟและอ่านข้อมูลจาก FM27';
 
   try {
     const res = await fetch('/api/scan', { method: 'POST' });
@@ -3643,8 +3781,9 @@ async function triggerScan() {
       const sec = (data.elapsed / 1000).toFixed(1);
       const staffMsg = data.staffCount ? ` และทีมงาน ${sCount} คน` : '';
       const refMsg = data.refCode ? ` [เซฟ: ${formatSaveRefCode(data.refCode)}]` : '';
-      if (data.historySaveFailed) showToast('โหลดข้อมูลเกมแล้ว แต่บันทึกรอบเปรียบเทียบไม่สำเร็จ', true);
-      else showToast(`✅ โหลดข้อมูลสำเร็จ! พบนักเตะ ${pCount} คน${staffMsg} (${sec} วิ)${refMsg}`);
+      scanStatus.textContent = data.historySaveFailed
+        ? 'โหลดข้อมูลเกมแล้ว แต่บันทึกรอบเปรียบเทียบไม่สำเร็จ'
+        : `โหลดข้อมูลแล้ว · นักเตะ ${pCount} คน${staffMsg} · ${sec} วินาที${refMsg}`;
       await loadStatus();
       await loadPlayers();
       if (!squadSection.hidden) await loadSquadAnalysis();
@@ -3652,10 +3791,12 @@ async function triggerScan() {
         await loadStaff();
       }
     } else {
-      showToast(`❌ ${data.error || 'การโหลดข้อมูลล้มเหลว'}`, true);
+      scanStatus.classList.add('text-red');
+      scanStatus.textContent = data.error || 'โหลดข้อมูลไม่สำเร็จ ตรวจว่า FM27 เปิดเซฟอยู่แล้วลองอีกครั้ง';
     }
   } catch (err) {
-    showToast(`❌ เกิดข้อผิดพลาดในการเชื่อมต่อ: ${err.message}`, true);
+    scanStatus.classList.add('text-red');
+    scanStatus.textContent = 'เชื่อมต่อ Tracker ไม่สำเร็จ ลองโหลดอีกครั้ง หากยังเจอปัญหาให้เปิด Tracker ใหม่';
   } finally {
     el.btnScan.disabled = false;
     el.btnScanText.textContent = 'โหลดข้อมูลเกม (FM27)';
@@ -3849,12 +3990,16 @@ function initHistorySaves() {
   });
 }
 
+let toastTimer;
 function showToast(msg, isError = false) {
+  clearTimeout(toastTimer);
+  document.getElementById('toast-announcement').textContent = msg;
   el.toast.textContent = msg;
   el.toast.style.borderColor = isError ? 'var(--stat-red)' : 'var(--accent-purple)';
-  el.toast.style.display = 'flex';
-  setTimeout(() => {
-    el.toast.style.display = 'none';
+  el.toast.hidden = false;
+  toastTimer = setTimeout(() => {
+    el.toast.hidden = true;
+    document.getElementById('toast-announcement').textContent = '';
   }, 4000);
 }
 
@@ -4226,7 +4371,7 @@ async function loadStaff() {
     el.staffTableBody.innerHTML = `
       <tr>
         <td colspan="10" class="text-center py-8 text-red">
-          เกิดข้อผิดพลาดในการโหลดข้อมูลทีมงาน: ${escapeHtml(err.message)}
+          ${listLoadError('ทีมงาน')}
         </td>
       </tr>
     `;
@@ -4243,7 +4388,7 @@ function renderStaffTable(staffList) {
     el.staffTableBody.innerHTML = `
       <tr>
         <td colspan="10" class="text-center py-8 text-muted">
-          🔍 ไม่พบทีมงานที่ตรงกับเงื่อนไขการค้นหา
+          ${noFilterMatches('ทีมงาน')}
         </td>
       </tr>
     `;
@@ -4452,7 +4597,9 @@ async function openStaffModal(id, opener = document.activeElement) {
     document.getElementById('staff-training-best').textContent =
       bestNames.length ? `เด่นสุด · ${bestNames.join(' / ')} (★ ${best.toFixed(1)})` : 'ข้อมูลค่าพลังยังไม่พอประเมิน';
     document.getElementById('staff-training-ratings').innerHTML = training.map(([key, stars]) =>
-      `<div class="${stars === best ? 'staff-training-best' : ''}"><dt>${escapeHtml(trainingLabels[key] ?? key)}</dt><dd>${stars === null ? 'ข้อมูลไม่พอ' : `★ ${stars.toFixed(1)}`}</dd></div>`).join('');
+      `<div class="${stars === best ? 'staff-training-best' : ''}"><dt>${escapeHtml(trainingLabels[key] ?? key)}</dt><dd>${stars === null
+        ? `ข้อมูลไม่พอ${s.trainingMissing?.[key]?.length ? `<small class="text-muted">ขาด ${escapeHtml(s.trainingMissing[key].join(' · '))}</small>` : ''}`
+        : `★ ${stars.toFixed(1)}`}</dd></div>`).join('');
     document.getElementById('staff-contract-section').hidden = false;
     document.getElementById('staff-training-section').hidden = !training.length;
     renderStaffRoleReview(s);

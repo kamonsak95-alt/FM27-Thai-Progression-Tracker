@@ -407,8 +407,11 @@ body {
 
 .header-scan-action {
   margin-inline-start: auto;
-  align-items: flex-end;
-  text-align: end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .money-settings { display: inline-flex; gap: 4px; align-items: center; max-width: 100%; }
@@ -503,9 +506,11 @@ body {
   font-size: 0.9rem;
   border: none;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   font-family: inherit;
 }
+
+a.btn { text-decoration: none; }
 
 .btn-primary {
   background: #315984;
@@ -1406,12 +1411,21 @@ body {
   display: none;
 }
 
-.player-filter-values > span {
+.player-filter-values > :is(span, button) {
   padding: 2px 8px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
 }
+
+.player-filter-values > button {
+  background: var(--bg-input);
+  color: var(--text-main);
+  font: inherit;
+  cursor: pointer;
+}
+.player-filter-values > button:hover { background: var(--border-color); }
+.player-filter-values > button:focus-visible { outline: 2px solid var(--accent-primary); }
 
 .table-wrapper {
   overflow-x: auto;
@@ -1489,14 +1503,15 @@ body {
   cursor: pointer;
 }
 
-#players-table .money-heading.active-sort::after { content: none; }
-.money-heading > .table-sort-button { white-space: nowrap; }
-.money-heading:not([aria-sort]) > .table-sort-button::after {
+#players-table th.active-sort::after,
+#staff-table th.active-sort::after { content: none; }
+#players-table .table-sort-button,
+#staff-table .table-sort-button { white-space: nowrap; }
+th:not([aria-sort]) > .table-sort-button::after {
   content: ' ▼';
   font-size: 0.7rem;
   visibility: hidden;
 }
-#staff-table th.active-sort::after { content: none; }
 th[aria-sort="ascending"] > .table-sort-button::after { content: ' ▲'; font-size: 0.7rem; }
 th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-size: 0.7rem; }
 .table-sort-button:hover { color: var(--text-main); }
@@ -2741,6 +2756,21 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
   align-items: center;
   gap: 0.5rem;
 }
+.toast[hidden], .scan-status:empty { display: none; }
+.scan-status {
+  width: fit-content;
+  max-width: min(100%, 36rem);
+  margin-inline-start: auto;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+#toast-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
 /* Update Banner */
 .update-banner {
@@ -3132,7 +3162,8 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 .staff-training-ratings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 0 16px; margin-top: 8px; }
 .staff-training-ratings > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-color); }
 .staff-training-ratings dt { color: var(--text-muted); }
-.staff-training-ratings dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.staff-training-ratings dd { text-align: end; font-variant-numeric: tabular-nums; }
+.staff-training-ratings dd small { display: block; }
 .staff-training-ratings .staff-training-best dd { color: var(--accent-primary); }
 .staff-attr-label-en { display: block; color: var(--text-muted); font-size: .75rem; font-weight: 400; }
 

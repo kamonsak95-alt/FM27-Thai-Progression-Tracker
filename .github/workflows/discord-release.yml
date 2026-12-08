@@ -16,12 +16,20 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
         run: |
           set -euo pipefail
-          jq -c '{
+          jq -c '
+            (.release.body // "" | gsub("^\\s+|\\s+$"; "")) as $notes |
+            {
             content: "@everyone",
             allowed_mentions: {parse: ["everyone"]},
             embeds: [{
               title: ("FM27 Scout & Tracker " + .release.tag_name),
-              description: "อัปเดตพร้อมดาวน์โหลดแล้ว กดชื่อเวอร์ชันเพื่อดูรายละเอียดและดาวน์โหลด",
+              description: (
+                if $notes == "" then
+                  "อัปเดตพร้อมดาวน์โหลดแล้ว กดชื่อเวอร์ชันเพื่อเปิดหน้าดาวน์โหลด"
+                elif ($notes | length) > 1900 then
+                  $notes[:1900] + "…\n\nกดชื่อเวอร์ชันเพื่ออ่านรายละเอียดทั้งหมด"
+                else $notes end
+              ),
               url: .release.html_url,
               color: 10275834
             }]

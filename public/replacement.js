@@ -64,6 +64,7 @@ function openPlayerReplacement(player, refCode, scanId, role = '', profilePositi
   updateReplacementRoles(role);
   document.getElementById('replacement-source').textContent = `ต้นแบบ: ${player.name} · CA ${player.ca} / PA ${player.pa ?? '–'} · อายุ ${player.age} ปี`;
   replacementDialog.showModal();
+  document.getElementById('replacement-mode').focus();
   searchPlayerReplacements();
 }
 
@@ -122,9 +123,12 @@ async function searchPlayerReplacements() {
       const delta = value => `${value > 0 ? '+' : ''}${value}`;
       const attribute = item => `${PROFILE_ATTRIBUTE_LABELS[item.key] || item.key} ${item.candidate} → ต้นแบบ ${item.source}`;
       const abilitySummary = candidate.attributeGap === 0 ? 'ใกล้เคียงต้นแบบ' : `${candidate.attributeGap < 0 ? 'ต่ำกว่า' : 'สูงกว่า'}ต้นแบบประมาณ ${Math.abs(candidate.attributeGap)} แต้ม`;
+      const ca = `CA ${candidate.ca}${candidate.caGap == null ? '' : ` (${delta(candidate.caGap)} จากต้นแบบ)`}`;
+      const pa = `PA ${candidate.pa ?? '–'}`;
+      const ability = document.getElementById('replacement-mode').value === 'future' ? `${pa} · ${ca}` : `${ca} · ${pa}`;
       return `<article class="replacement-card" data-candidate="${candidate.id}">
         <div class="replacement-card-heading"><div><strong>${escapeHtml(candidate.name)}</strong><p class="text-muted text-sm">${escapeHtml(candidate.club || 'ไร้สังกัด')} · ${candidate.age} ปี · ${escapeHtml(candidate.pos || '')}</p></div><div class="replacement-score" title="คะแนนรูปแบบค่าพลัง ไม่ใช่คะแนนฝีเท้าหรือโอกาสพัฒนาสำเร็จ"><strong>${candidate.score}<small>/100</small></strong><span>สไตล์ใกล้เคียง</span></div></div>
-        <p class="replacement-ability">CA ${candidate.ca} (${candidate.caGap == null ? 'ไม่มีข้อมูลเทียบ' : delta(candidate.caGap) + ' จากต้นแบบ'}) · PA ${candidate.pa ?? '–'}${Number.isFinite(candidate.roleScore) ? ` · บทบาท ${candidate.roleScore.toFixed(1)}/20` : ''} · มูลค่า ${escapeHtml(formatCurrency(candidate.value))}</p>
+        <p class="replacement-ability">${ability}${Number.isFinite(candidate.roleScore) ? ` · บทบาท ${candidate.roleScore.toFixed(1)}/20` : ''} · มูลค่า ${escapeHtml(formatCurrency(candidate.value))}</p>
         <p class="text-sm">เทียบจุดเด่น: ${escapeHtml(candidate.similar.map(attribute).join(' · '))}</p>
         <p class="text-muted text-sm">${candidate.weaker.length ? 'จุดเด่นที่ยังเป็นรอง: ' + escapeHtml(candidate.weaker.map(attribute).join(' · ')) : 'จุดเด่นที่เทียบอยู่ในระดับเดียวกันหรือสูงกว่า'}</p>
         <details class="replacement-comparison-details text-muted text-sm"><summary>ดูรายละเอียดการเทียบ</summary><p title="สรุปเฉพาะค่าพลังที่ใช้เทียบ โดยเน้นจุดเด่นของต้นแบบ ไม่ใช่ส่วนต่าง CA">ค่าพลังที่ใช้เทียบโดยรวม: ${abilitySummary}</p></details>

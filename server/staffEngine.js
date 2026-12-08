@@ -221,6 +221,8 @@ function calculateCoachingRating(s, requireComplete = false) {
   const dtm = (a.Vastberadenheid || 10) + (a.Motiveren || 10) + 10;
   const known = key => Number.isInteger(a[key]) && a[key] >= 1 && a[key] <= 20;
   const hasMental = known('Vastberadenheid') && known('Motiveren');
+  const coachingMental = ['Vastberadenheid', 'Motiveren'];
+  const specialistMental = [...coachingMental, 'KV_distributie'];
   const score = (primary, secondary) => {
     if (requireComplete && (!hasMental || !known(primary) || (secondary && !known(secondary)))) return null;
     return secondary ? (a[primary] || 0) * 8 + (a[secondary] || 0) * 6 + dtm - 30 : (a[primary] || 0) * 9 + dtm;
@@ -244,8 +246,23 @@ function calculateCoachingRating(s, requireComplete = false) {
   };
   const toStars = score => Math.max(1.5, Math.min(5, Math.floor(score / 30) * .5 + .5));
   if (requireComplete) {
+    const requirements = {
+      attTac: [...coachingMental, 'Aanvallen', 'Tactisch'],
+      attTech: [...coachingMental, 'Aanvallen', 'Technisch'],
+      defTac: [...coachingMental, 'Verdedigen', 'Tactisch'],
+      defTech: [...coachingMental, 'Verdedigen', 'Technisch'],
+      posTac: [...coachingMental, 'Balbezit', 'Tactisch'],
+      posTech: [...coachingMental, 'Balbezit', 'Technisch'],
+      fitness: [...coachingMental, 'Fitheid'],
+      goalkeeping: [...specialistMental, 'KV_reflexen'],
+      setPieces: [...specialistMental, 'Standaardsituaties', 'Tactische_kennis']
+    };
+    const names = new Map(Object.values(STAFF_SKILL_GROUPS).flat());
     return { trainingStars: Object.fromEntries(Object.entries(categories).map(([key, value]) =>
-      [key, value === null ? null : toStars(value)])) };
+      [key, value === null ? null : toStars(value)])),
+      trainingMissing: Object.fromEntries(Object.entries(requirements).filter(([key]) => categories[key] === null)
+        .map(([key, fields]) => [key, fields.filter(field => !known(field)).map(field => (names.get(field) ?? field).split(' (')[0])]))
+    };
   }
 
   const ratings = {
@@ -716,7 +733,7 @@ function getStaffDetail(staffList, id) {
     roleAnalysis: ROLES_DEF.filter(role => Object.hasOwn(STAFF_ROLE_KEYS, role.id)).map(role => ({
       id: role.id, label: role.nameTh, keys: STAFF_ROLE_KEYS[role.id], score: staffRoleScore(rawAttrs, role.id)
     })),
-    trainingStars: norm.roleCategory === 'administration' ? {} : calculateCoachingRating(s, true).trainingStars,
+    ...(norm.roleCategory === 'administration' ? { trainingStars: {}, trainingMissing: {} } : calculateCoachingRating(s, true)),
     trainingLabels: TRAINING_LABELS,
     personality: {
       ambition: s.ambition || 10,
