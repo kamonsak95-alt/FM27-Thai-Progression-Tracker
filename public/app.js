@@ -2992,7 +2992,7 @@ async function loadStatus() {
       document.getElementById('manager-confirmation-title').textContent = data.meta.suggestedManagerName
         ? 'ระบุวันที่ในเกม' : 'ยืนยันกุนซือและวันที่ในเกม';
       document.getElementById('manager-confirmation-choices').replaceChildren(
-        ...(data.meta.managerChoices ?? []).map(choice => new Option(`${choice.name} · ${choice.ref}`, choice.id))
+        ...(data.meta.managerChoices ?? []).map(choice => new Option(`${choice.name} · ${formatSaveRefCode(choice.ref)}`, choice.id))
       );
 
       const dateBadgeEl = document.getElementById('date-badge');
@@ -3968,7 +3968,8 @@ function initHistorySaves() {
       const save = getSave();
       if (!save) return;
       const enabled = toggle.checked;
-      if (changing || (enabled && !confirm('เปิดลบรอบบันทึกที่ไม่ได้ใช้อัตโนมัติสำหรับ ' + save.refCode +
+      const displayRef = formatSaveRefCode(save.refCode);
+      if (changing || (enabled && !confirm('เปิดลบรอบบันทึกที่ไม่ได้ใช้อัตโนมัติสำหรับ ' + displayRef +
         ' หรือไม่?\nเมื่อบันทึกรอบใหม่ Tracker จะเก็บสองรอบล่าสุดแบบเต็มและย่อรอบเก่า ข้อมูลเต็มที่ย่อแล้วกู้คืนจาก Tracker ไม่ได้'))) {
         toggle.checked = save.autoCompact;
         return;
@@ -3978,7 +3979,7 @@ function initHistorySaves() {
       try {
         await changeHistory({ action: 'auto-compact', refCode: save.refCode, enabled });
         save.autoCompact = enabled;
-        notify((enabled ? 'เปิด' : 'ปิด') + 'ลบรอบบันทึกที่ไม่ได้ใช้อัตโนมัติสำหรับ ' + save.refCode + ' แล้ว');
+        notify((enabled ? 'เปิด' : 'ปิด') + 'ลบรอบบันทึกที่ไม่ได้ใช้อัตโนมัติสำหรับ ' + displayRef + ' แล้ว');
       } catch (error) {
         if (getSave() === save) toggle.checked = save.autoCompact;
         notify(error.message || 'บันทึกการตั้งค่าไม่สำเร็จ', true);
@@ -3995,7 +3996,8 @@ function initHistorySaves() {
     if (changing) return;
     const requestId = ++previewRequest;
     pendingPreview = null;
-    previewSummary.textContent = 'กำลังประเมินพื้นที่ของ ' + refCode + '…';
+    const displayRef = formatSaveRefCode(refCode);
+    previewSummary.textContent = 'กำลังประเมินพื้นที่ของ ' + displayRef + '…';
     previewDetails.hidden = true;
     confirmCompact.disabled = true;
     previewDialog.showModal();
@@ -4005,10 +4007,10 @@ function initHistorySaves() {
       const preview = await response.json();
       if (!previewDialog.open || requestId !== previewRequest) return;
       if (!preview.canCompact) {
-        previewSummary.textContent = refCode + ' · ไม่มีรอบเก่าที่ลดขนาดแล้วคืนพื้นที่ได้';
+        previewSummary.textContent = displayRef + ' · ไม่มีรอบเก่าที่ลดขนาดแล้วคืนพื้นที่ได้';
         return;
       }
-      previewSummary.textContent = refCode + (preview.bytes == null ? ' · ไม่มีค่าประมาณพื้นที่ในโหมดนี้' :
+      previewSummary.textContent = displayRef + (preview.bytes == null ? ' · ไม่มีค่าประมาณพื้นที่ในโหมดนี้' :
         ' · คืนพื้นที่ประมาณ ' + sizeLabel(preview.bytes));
       previewDates.replaceChildren(...preview.dates.map(date => {
         const item = document.createElement('li');
@@ -4036,7 +4038,7 @@ function initHistorySaves() {
         await loadStatus();
         await loadPlayers();
       }
-      await loadSaves('ลดขนาดประวัติ ' + refCode + ' แล้ว');
+      await loadSaves('ลดขนาดประวัติ ' + formatSaveRefCode(refCode) + ' แล้ว');
     } catch (error) {
       previewSummary.textContent = error.message || 'ลดขนาดประวัติไม่สำเร็จ';
     } finally {
@@ -4059,7 +4061,8 @@ function initHistorySaves() {
       for (const save of saves) {
         const row = document.createElement('li');
         const details = document.createElement('div');
-        const identity = [save.refCode, save.manager, save.club].filter(Boolean).join(' · ');
+        const displayRef = formatSaveRefCode(save.refCode);
+        const identity = [displayRef, save.manager, save.club].filter(Boolean).join(' · ');
         const roundCount = save.rounds.toLocaleString('th-TH') + ' รอบ';
         const size = save.bytes == null ? '' : ' · ขนาดประวัติ ' + sizeLabel(save.bytes);
         const compactedCount = save.rounds - save.fullRounds;
@@ -4074,7 +4077,7 @@ function initHistorySaves() {
           compact.type = 'button';
           compact.className = 'btn btn-secondary btn-sm';
           compact.textContent = 'ลดขนาดประวัติ';
-          compact.setAttribute('aria-label', 'ลดขนาดประวัติ ' + save.refCode);
+          compact.setAttribute('aria-label', 'ลดขนาดประวัติ ' + displayRef);
           compact.addEventListener('click', () => openCompactionPreview(save.refCode));
           actions.append(compact);
         }
@@ -4088,14 +4091,14 @@ function initHistorySaves() {
           remove.type = 'button';
           remove.className = 'btn btn-clear-filters btn-sm';
           remove.textContent = 'ลบประวัติ';
-          remove.setAttribute('aria-label', 'ลบประวัติ ' + save.refCode);
+          remove.setAttribute('aria-label', 'ลบประวัติ ' + displayRef);
           remove.addEventListener('click', async () => {
-            if (changing || !confirm('ลบประวัติเซฟ ' + save.refCode + ' จำนวน ' + roundCount + ' หรือไม่?\nประวัติที่ลบจะกู้คืนจาก Tracker ไม่ได้')) return;
+            if (changing || !confirm('ลบประวัติเซฟ ' + displayRef + ' จำนวน ' + roundCount + ' หรือไม่?\nประวัติที่ลบจะกู้คืนจาก Tracker ไม่ได้')) return;
             changing = true;
             remove.disabled = true;
             try {
               await changeHistory({ refCode: save.refCode, rounds: save.rounds });
-              await loadSaves('ลบประวัติ ' + save.refCode + ' แล้ว');
+              await loadSaves('ลบประวัติ ' + displayRef + ' แล้ว');
             } catch (error) {
               await loadSaves(error.message || 'ลบประวัติเซฟไม่สำเร็จ');
             } finally {
