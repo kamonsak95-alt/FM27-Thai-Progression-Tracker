@@ -216,9 +216,13 @@
         <div class="filter-group player-nationality-filter">
           <label class="filter-label" for="filter-nationality">สัญชาติ</label>
           <div class="range-inputs nationality-inputs">
-            <select id="filter-nationality" class="form-select" disabled>
-              <option value="">ทุกสัญชาติ</option>
-            </select>
+              <details class="nationality-dropdown">
+                <summary id="filter-nationality" class="form-select" aria-label="สัญชาตินักเตะ">ทุกสัญชาติ</summary>
+                <div class="nationality-menu">
+                  <input class="form-input filter-text-input" type="search" placeholder="ค้นหาสัญชาติ" aria-label="ค้นหาสัญชาตินักเตะ">
+                  <div class="nationality-options"></div>
+                </div>
+              </details>
             <button type="button" id="clear-nationality" class="pos-btn" aria-label="ล้างตัวกรองสัญชาติ" disabled>×</button>
           </div>
         </div>
@@ -287,6 +291,22 @@
             <input type="number" id="max-pa" class="form-input num-input" value="200" min="1" max="200">
           </div>
         </div>
+      <div class="filter-group">
+        <label for="filter-player-club">สโมสร</label>
+        <details class="nationality-dropdown">
+          <summary id="filter-player-club" class="form-select" aria-label="สโมสรนักเตะ">ทุกสโมสร</summary>
+          <div class="nationality-menu">
+            <input class="form-input filter-text-input" type="search" placeholder="ค้นหาชื่อสโมสร" aria-label="ค้นหาสโมสรนักเตะ">
+            <div class="nationality-options"></div>
+          </div>
+        </details>
+      </div>
+      <div class="filter-group">
+        <label for="filter-player-team-side">ประเภททีม</label>
+        <select id="filter-player-team-side" class="form-select">
+          <option value="">ทุกทีม</option><option value="men">ทีมชาย</option><option value="women">ทีมหญิง</option>
+        </select>
+      </div>
       <div class="filter-group">
         <label for="filter-foot">เท้าถนัด</label>
         <select id="filter-foot" class="form-select">
@@ -612,6 +632,13 @@
             <option value="employed">มีสังกัด</option>
           </select>
         </div>
+        <div class="filter-group">
+          <label class="filter-label" for="filter-staff-team-side">ประเภททีม</label>
+          <select id="filter-staff-team-side" class="form-select staff-select">
+            <option value="">ทุกทีม</option><option value="men">ทีมชาย</option><option value="women">ทีมหญิง</option>
+            <option value="unknown">ไม่ระบุทีม</option>
+          </select>
+        </div>
 
         <!-- Dropdown 3: ระดับชื่อเสียง -->
         <div class="filter-group staff-secondary-filter">
@@ -675,6 +702,26 @@
           </div>
         </div>
         <div class="player-extra-filter-grid staff-extra-grid staff-filter-recruitment">
+          <div class="filter-group">
+            <label for="filter-staff-club">สโมสร</label>
+            <details class="nationality-dropdown">
+              <summary id="filter-staff-club" class="form-select" aria-label="สโมสรทีมงาน">ทุกสโมสร</summary>
+              <div class="nationality-menu">
+                <input class="form-input filter-text-input" type="search" placeholder="ค้นหาชื่อสโมสร" aria-label="ค้นหาสโมสรทีมงาน">
+                <div class="nationality-options"></div>
+              </div>
+            </details>
+          </div>
+          <div class="filter-group">
+            <label for="filter-staff-nationality">สัญชาติ</label>
+            <details class="nationality-dropdown">
+              <summary id="filter-staff-nationality" class="form-select" aria-label="สัญชาติทีมงาน">ทุกสัญชาติ</summary>
+              <div class="nationality-menu">
+                <input class="form-input filter-text-input" type="search" placeholder="ค้นหาสัญชาติ" aria-label="ค้นหาสัญชาติทีมงาน">
+                <div class="nationality-options"></div>
+              </div>
+            </details>
+          </div>
           <div class="filter-group">
             <label for="staff-max-wage" data-money-label="ค่าเหนื่อยสูงสุด" data-wage-unit>ค่าเหนื่อยสูงสุด (£/สัปดาห์)</label>
             <input id="staff-max-wage" class="form-input" type="text" inputmode="numeric" data-money-filter="wage" placeholder="ไม่จำกัด">

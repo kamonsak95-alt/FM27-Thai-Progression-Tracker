@@ -38,7 +38,7 @@ const { analyzeSquad } = require('./squadAnalysis');
 const { findReplacements } = require('./replacementEngine');
 const { projectAttributesAtPA } = require('./paProjection');
 const { estimateAskingPrice } = require('./askingPrice');
-const { foldSearchText } = require('./searchText');
+const { foldSearchText, getNationalities } = require('./searchText');
 const { ATTRIBUTE_KEYS, decodeSnapshotAttributes } = require('./snapshotAttributes');
 const { shortlist, validRef } = require('./shortlistStore');
 const { savedSearches } = require('./savedSearchStore');
@@ -64,11 +64,34 @@ let currentBaselineDate = null;
 let profileHistory;
 let currentSaveKey = null;
 let playerNationalities = [];
+let playerClubs = [];
 let playerDivisions = [];
 let myDivision = null;
 const hiddenPlayerAttributes = new Set(['Consistency', 'ImportantMatches', 'InjuryProneness', 'Versatility', 'Dirtiness']);
 const playerPersonalityKeys = new Set(['ambition', 'loyalty', 'professionalism', 'pressure', 'sportsmanship', 'temperament', 'adaptability', 'controversy']);
 const getPlayerDivision = player => player.club && typeof player.div === 'string' ? player.div.trim() : '';
+const getClubOptions = people => [...new Set(people.map(person => person.club?.trim()).filter(Boolean))]
+  .sort((a, b) => a.localeCompare(b));
+const playerTeamSide = player => player.gender === 1 ? 'women' : 'men';
+const divisionSidesByDump = new WeakMap();
+
+function getStaffTeamSide(dump, club, division) {
+  if (!club || typeof division !== 'string' || !division.trim()) return 'unknown';
+  const key = division.trim();
+  let divisions = divisionSidesByDump.get(dump);
+  if (!divisions) {
+    divisions = new Map();
+    for (const player of dump.players) {
+      const name = getPlayerDivision(player);
+      if (!name) continue;
+      const side = playerTeamSide(player);
+      const known = divisions.get(name);
+      divisions.set(name, !known || known === side ? side : 'unknown');
+    }
+    divisionSidesByDump.set(dump, divisions);
+  }
+  return divisions.get(key) ?? (/\bwomen['’]s\b/i.test(key) ? 'women' : 'unknown');
+}
 
 const PREFERRED_FEET = new Map([
   ['links', 'left'], ['left', 'left'],
@@ -87,13 +110,6 @@ function getTransferStatuses(player) {
   if (player.loanListed === true) statuses.push('loan');
   if (player.setForRelease === true) statuses.push('release');
   return statuses;
-}
-
-function getNationalities(player) {
-  return (Array.isArray(player.nat) ? player.nat : [player.nat])
-    .filter(value => typeof value === 'string')
-    .map(value => value.trim())
-    .filter(value => value && value !== '-');
 }
 
 function isUnemployedManagerCandidate(person) {
@@ -711,6 +727,7 @@ const server = http.createServer(async (req, res) => {
         }
       }
       playerNationalities = [...nationalities.values()].sort((a, b) => a.localeCompare(b));
+      playerClubs = getClubOptions(validPlayers);
       playerDivisions = [...new Set(validPlayers.map(getPlayerDivision).filter(Boolean))].sort((a, b) => a.localeCompare(b));
       const club = dump.meta?.playerDatabase === 'both' ? null : dump.meta?.myClub?.trim();
       const roster = club ? validPlayers.filter(player => player.club === club) : [];
@@ -788,6 +805,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (query.transferStatus) result = result.filter(player => getTransferStatuses(player).includes(query.transferStatus));
+    if (['men', 'women'].includes(query.teamSide)) {
+      result = result.filter(player => playerTeamSide(player) === query.teamSide);
+    }
     for (const [param, field] of [['maxValue', 'value'], ['maxWage', 'wage']]) {
       if (/^[1-9]\d*$/.test(query[param] ?? '') && Number.isSafeInteger(Number(query[param]))) {
         const limit = Number(query[param]);
@@ -805,6 +825,9 @@ const server = http.createServer(async (req, res) => {
 
     // Search both the display name and the full name copied from the profile.
     const q = foldSearchText(query.q);
+    const clubQuery = foldSearchText(query.club);
+    if (clubQuery) result = result.filter(player => foldSearchText(player.club).includes(clubQuery));
+    if (query.clubExact) result = result.filter(player => player.club?.trim() === query.clubExact);
     if (q) {
       result = result.filter(p => foldSearchText(p.name).includes(q) || foldSearchText(p.fullName).includes(q));
     }
@@ -950,6 +973,7 @@ const server = http.createServer(async (req, res) => {
       totalPages: Math.ceil(totalCount / limit),
       baselineDate: currentBaselineDate,
       nationalities: playerNationalities,
+      clubs: playerClubs,
       divisions: playerDivisions,
       myDivision,
       players: paginated
@@ -1067,10 +1091,15 @@ const server = http.createServer(async (req, res) => {
       }
       skills.push([key, Number(value)]);
     }
-    const result = filterStaff(dump.staff, filterParams, skills);
+    const matchesTeam = ['men', 'women', 'unknown'].includes(query.teamSide)
+      ? person => getStaffTeamSide(dump, person.club, person.div) === query.teamSide
+      : null;
+    const result = filterStaff(dump.staff, filterParams, skills, matchesTeam);
     return sendJson(res, 200, {
       meta: dump.meta,
       refCode: cachedRefCode,
+      nationalities: [...new Set(dump.staff.flatMap(getNationalities))].sort((a, b) => a.localeCompare(b)),
+      clubs: getClubOptions(dump.staff),
       ...result
     });
   }
@@ -1083,17 +1112,8 @@ const server = http.createServer(async (req, res) => {
     if (!detail) {
       return sendJson(res, 404, { error: 'ไม่พบข้อมูลทีมงาน' });
     }
-    if (detail.club && detail.division) {
-      const sides = new Set();
-      for (const player of dump.players) {
-        if (getPlayerDivision(player) === detail.division) {
-          sides.add(player.gender === 1 ? 'women' : 'men');
-          if (sides.size > 1) break;
-        }
-      }
-      if (sides.size === 1) detail.teamSide = sides.values().next().value;
-      else if (!sides.size && /\bwomen['’]s\b/i.test(detail.division)) detail.teamSide = 'women';
-    }
+    const teamSide = getStaffTeamSide(dump, detail.club, detail.division);
+    if (teamSide !== 'unknown') detail.teamSide = teamSide;
     return sendJson(res, 200, { staff: detail, refCode: cachedRefCode, scanId: dump.meta?.scanId });
   }
 

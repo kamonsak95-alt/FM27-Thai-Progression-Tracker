@@ -7,4 +7,11 @@ function foldSearchText(value) {
     .toLowerCase().replace(/[øłđðæœßıþ]/g, letter => LATIN_EQUIVALENTS[letter]).trim();
 }
 
-module.exports = { foldSearchText };
+function getNationalities(person) {
+  return (Array.isArray(person.nat) ? person.nat : [person.nat])
+    .filter(value => typeof value === 'string')
+    .map(value => value.trim())
+    .filter(value => value && value !== '-');
+}
+
+module.exports = { foldSearchText, getNationalities };

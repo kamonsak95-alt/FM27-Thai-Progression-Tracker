@@ -491,13 +491,95 @@ function renderProfilePitch(positions, naturalPositions = []) {
     ${dots}</div>`;
 }
 
-const nationalitySelect = document.getElementById('filter-nationality');
+function createSearchDropdown(id, onChange, emptyResult = 'ไม่พบสัญชาติ') {
+  const summary = document.getElementById(id);
+  const allLabel = summary.textContent;
+  const dropdown = summary.parentElement;
+  const search = dropdown.querySelector('input');
+  const options = dropdown.querySelector('.nationality-options');
+  let names = [];
+  let selected = '';
+  const normalize = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+  function render() {
+    const term = normalize(search.value);
+    const matches = term ? names.filter(name => normalize(name).includes(term)) : ['', ...names];
+    options.replaceChildren();
+    for (const name of matches) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = name || allLabel;
+      button.setAttribute('aria-pressed', String(name === selected));
+      button.addEventListener('click', () => {
+        control.value = name;
+        control.exact = true;
+        dropdown.open = false;
+        summary.focus();
+        onChange();
+      });
+      options.append(button);
+    }
+    if (!matches.length) options.textContent = emptyResult;
+  }
+
+  dropdown.addEventListener('toggle', () => {
+    if (!dropdown.open) return;
+    search.value = '';
+    render();
+    search.focus();
+  });
+  search.addEventListener('input', render);
+  dropdown.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && dropdown.open) {
+      event.preventDefault();
+      dropdown.open = false;
+      summary.focus();
+    } else if (event.target === search && event.key === 'Enter') {
+      event.preventDefault();
+      options.querySelector('button')?.click();
+    } else if (event.key === 'ArrowDown' && event.target !== summary) {
+      event.preventDefault();
+      (event.target === search ? options.firstElementChild : event.target.nextElementSibling)?.focus();
+    } else if (event.target.matches('.nationality-options button') && event.key === 'ArrowUp') {
+      event.preventDefault();
+      (event.target.previousElementSibling ?? search).focus();
+    }
+  });
+  document.addEventListener('click', event => {
+    if (dropdown.open && !dropdown.contains(event.target)) dropdown.open = false;
+  });
+  const control = {
+    exact: true,
+    get value() { return selected; },
+    set value(value) {
+      selected = value;
+      summary.textContent = value || allLabel;
+    },
+    setOptions(values) {
+      if (values.length === names.length && values.every((name, index) => name === names[index])) return;
+      names = values;
+      if (dropdown.open) render();
+    },
+    focus() { summary.focus(); }
+  };
+  return control;
+}
+
+const nationalityInput = createSearchDropdown('filter-nationality', () => {
+  clearNationality.disabled = !nationalityInput.value;
+  state.page = 1;
+  loadPlayers();
+});
 const clearNationality = document.getElementById('clear-nationality');
 const footFilter = document.getElementById('filter-foot');
+const playerTeamSide = document.getElementById('filter-player-team-side');
+const playerClubFilter = createSearchDropdown('filter-player-club', () => {
+  state.page = 1;
+  loadPlayers();
+}, 'ไม่พบสโมสร');
 const playerGrowthSort = document.getElementById('player-growth-sort');
 const playerComparisonHeading = document.getElementById('player-ca-comparison-heading');
 const footLabels = new Map(Array.from(footFilter.options, option => [option.value, option.textContent]));
-let selectedNationality = '';
 let attributeFilters = new Map();
 const hiddenFilterLabels = { ...PERSONALITY_MAP, ...PLAYER_HIDDEN_ATTRIBUTES };
 const hiddenFilterGroup = 'ลักษณะนิสัยและค่าพลังแฝง';
@@ -745,6 +827,9 @@ function initSkillChecklist({ dialogId, prefix, groupsByName, getFilters, onAppl
 }
 
 const staffWage = document.getElementById('staff-max-wage');
+const staffTeamSide = document.getElementById('filter-staff-team-side');
+const staffClubFilter = createSearchDropdown('filter-staff-club', refreshStaffFilters, 'ไม่พบสโมสร');
+const staffNationalityFilter = createSearchDropdown('filter-staff-nationality', refreshStaffFilters);
 const staffPreferredRole = document.getElementById('filter-staff-preferred-role');
 const staffTraining = document.getElementById('staff-training');
 const staffTrainingStars = document.getElementById('staff-training-stars');
@@ -794,6 +879,29 @@ function getStaffExtraFilters() {
   const params = new URLSearchParams();
   const filters = [];
   const add = (label, remove) => filters.push([label, remove]);
+  const club = staffClubFilter.value.trim();
+  if (club) {
+    params.set(staffClubFilter.exact ? 'clubExact' : 'club', club);
+    add(`สโมสร ${club}`, () => {
+      staffClubFilter.value = '';
+      refreshStaffFilters();
+    });
+  }
+  const nationality = staffNationalityFilter.value.trim();
+  if (nationality) {
+    params.set('nationality', nationality);
+    add(`สัญชาติ ${nationality}`, () => {
+      staffNationalityFilter.value = '';
+      refreshStaffFilters();
+    });
+  }
+  if (staffTeamSide.value) {
+    params.set('teamSide', staffTeamSide.value);
+    add(staffTeamSide.selectedOptions[0].textContent, () => {
+      staffTeamSide.value = '';
+      refreshStaffFilters();
+    });
+  }
   if (stateStaff.q.trim()) add(`ค้นหา “${stateStaff.q.trim()}”`, () => el.btnClearStaffSearch.click());
   if (stateStaff.excludeMyClub) {
     params.set('excludeMyClub', '1');
@@ -1084,8 +1192,11 @@ function initEventListeners() {
       attributes: [...attributeFilters],
       divisions: [...selectedDivisions],
       myDivision: myDivisionFilter.checked,
-      nationality: selectedNationality,
+      nationality: nationalityInput.value.trim(),
       foot: footFilter.value,
+      teamSide: playerTeamSide.value,
+      club: playerClubFilter.value.trim(),
+      clubExact: playerClubFilter.exact,
       transfer: [...transferFilters].map(([key, field]) => [key, getTransferFilterValue(field)])
     }), saved => {
     clearTimeout(debounceTimer);
@@ -1100,10 +1211,12 @@ function initEventListeners() {
     manualDivisionFilters.disabled = saved.myDivision;
     divisionSearch.value = '';
     renderDivisionOptions();
-    selectedNationality = saved.nationality;
-    nationalitySelect.value = selectedNationality;
-    clearNationality.disabled = !selectedNationality;
+    nationalityInput.value = saved.nationality ?? '';
+    clearNationality.disabled = !nationalityInput.value;
     footFilter.value = saved.foot;
+    playerTeamSide.value = saved.teamSide ?? '';
+    playerClubFilter.value = saved.club ?? '';
+    playerClubFilter.exact = saved.clubExact === true;
     const transfer = new Map(saved.transfer);
     for (const [key, field] of transferFilters) {
       const value = String(transfer.get(key) ?? '');
@@ -1132,12 +1245,20 @@ function initEventListeners() {
     preferredRole: staffPreferredRole.checked,
     training: staffTraining.value,
     stars: staffTrainingStars.value,
+    teamSide: staffTeamSide.value,
+    club: staffClubFilter.value.trim(),
+    clubExact: staffClubFilter.exact,
+    nationality: staffNationalityFilter.value.trim(),
     wage: getTransferFilterValue(staffWage)
   }), async saved => {
     await loadStaffOptions();
     clearTimeout(debounceStaffTimer);
     for (const field of staffFields) stateStaff[field] = saved.filters[field];
     stateStaff.excludeMyClub = stateStaff.excludeMyClub === true;
+    staffTeamSide.value = saved.teamSide ?? '';
+    staffClubFilter.value = saved.club ?? '';
+    staffClubFilter.exact = saved.clubExact === true;
+    staffNationalityFilter.value = saved.nationality ?? '';
     if (stateStaff.sort === 'coachStars') stateStaff.sort = 'roleSkill';
     el.filterStaffSearch.value = stateStaff.q;
     el.btnClearStaffSearch.style.display = stateStaff.q ? 'inline-flex' : 'none';
@@ -1235,7 +1356,7 @@ function initEventListeners() {
     try { await loadStaffOptions(); showStaffSkills(); }
     catch { showToast('โหลดรายการทักษะทีมงานไม่สำเร็จ', true); }
   });
-  for (const field of [staffTraining, staffTrainingStars, staffWage]) {
+  for (const field of [staffTraining, staffTrainingStars, staffWage, staffTeamSide]) {
     field.addEventListener('change', () => {
       if (!field.reportValidity()) return;
       refreshStaffFilters();
@@ -1248,6 +1369,9 @@ function initEventListeners() {
     el.filterStaffSearch.value = '';
     el.btnClearStaffSearch.style.display = 'none';
     staffWage.value = '';
+    staffTeamSide.value = '';
+    staffClubFilter.value = '';
+    staffNationalityFilter.value = '';
     staffWage.setCustomValidity('');
     staffTraining.value = '';
     staffTrainingStars.value = '';
@@ -1279,6 +1403,10 @@ function initEventListeners() {
     });
   }
   footFilter.addEventListener('change', () => {
+    state.page = 1;
+    loadPlayers();
+  });
+  playerTeamSide.addEventListener('change', () => {
     state.page = 1;
     loadPlayers();
   });
@@ -1327,12 +1455,13 @@ function initEventListeners() {
     divisionSearch.value = '';
     renderDivisionOptions();
     footFilter.value = '';
+    playerTeamSide.value = '';
+    playerClubFilter.value = '';
     for (const field of transferFilters.values()) {
       field.value = '';
       field.setCustomValidity('');
     }
-    selectedNationality = '';
-    nationalitySelect.value = '';
+    nationalityInput.value = '';
     clearNationality.disabled = true;
     el.filterSearch.value = '';
     el.btnClearSearch.style.display = 'none';
@@ -1356,18 +1485,12 @@ function initEventListeners() {
       button.setAttribute('aria-expanded', String(expanded));
     });
   }
-  nationalitySelect.addEventListener('change', () => {
-    const next = nationalitySelect.value;
-    if (next === selectedNationality) return;
-    selectedNationality = next;
-    clearNationality.disabled = !next;
+  clearNationality.addEventListener('click', () => {
+    nationalityInput.value = '';
+    clearNationality.disabled = true;
     state.page = 1;
     loadPlayers();
-  });
-  clearNationality.addEventListener('click', () => {
-    nationalitySelect.value = '';
-    nationalitySelect.dispatchEvent(new Event('change'));
-    nationalitySelect.focus();
+    nationalityInput.focus();
   });
   // Copy Name Buttons
   if (el.btnCopyPlayerName) {
@@ -1987,6 +2110,14 @@ function updatePlayerFilterSummary() {
     footFilter.value = '';
     refresh();
   });
+  if (playerTeamSide.value) add(playerTeamSide.selectedOptions[0].textContent, () => {
+    playerTeamSide.value = '';
+    refresh();
+  });
+  if (playerClubFilter.value.trim()) add(`สโมสร ${playerClubFilter.value.trim()}`, () => {
+    playerClubFilter.value = '';
+    refresh();
+  });
   for (const [term, value] of attributeFilters) {
     const [key, bound] = term.split(':');
     add(`${bound ? hiddenFilterLabels[key] : key} ${bound === 'max' ? '≤' : '≥'} ${value}`, () => {
@@ -2017,7 +2148,7 @@ function updatePlayerFilterSummary() {
   }
   const wonderkids = state.preset === 'wonderkids';
   if (state.excludeMyClub) add('นักเตะนอกทีม', () => { state.excludeMyClub = false; refresh(); });
-  if (selectedNationality) add(`สัญชาติ ${selectedNationality}`, () => clearNationality.click());
+  if (nationalityInput.value.trim()) add(`สัญชาติ ${nationalityInput.value.trim()}`, () => clearNationality.click());
   if (state.preset && state.preset !== 'all') {
     const preset = document.querySelector(`[data-preset="${CSS.escape(state.preset)}"]`)
       ?? document.querySelector('#player-development-preset option:checked');
@@ -3075,6 +3206,8 @@ async function loadPlayers() {
 
   if (state.q) params.set('q', state.q);
   if (footFilter.value) params.set('foot', footFilter.value);
+  if (playerTeamSide.value) params.set('teamSide', playerTeamSide.value);
+  if (playerClubFilter.value) params.set(playerClubFilter.exact ? 'clubExact' : 'club', playerClubFilter.value);
   for (const [key, value] of attributeFilters) params.append(key.includes(':') ? 'hiddenAttribute' : 'attribute', key+':'+value);
   if (myDivisionFilter.checked) params.set('myDivision', '1');
   else for (const division of selectedDivisions) params.append('division', division);
@@ -3083,7 +3216,7 @@ async function loadPlayers() {
     if (value) params.set(key, value);
   }
   if (state.excludeMyClub) params.set('excludeMyClub', '1');
-  if (selectedNationality) params.set('nationality', selectedNationality);
+  if (nationalityInput.value) params.set('nationality', nationalityInput.value);
   if (state.trend) params.set('trend', state.trend);
   if (state.natOnly) params.set('natOnly', '1');
   if (state.preset === 'wonderkids') params.set('wonderkids', '1');
@@ -3115,8 +3248,9 @@ async function loadPlayers() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (request.signal.aborted) return;
+    nationalityInput.setOptions(data.nationalities ?? []);
+    playerClubFilter.setOptions(data.clubs ?? []);
 
-    const nationalities = data.nationalities || [];
     myDivision = data.myDivision ?? null;
     myDivisionStatus.textContent = myDivision ? `ลีกทีมที่คุม · ${myDivision}` : (data.meta?.myClub
       ? 'ไม่พบข้อมูลลีกของทีมที่คุมจากรอบสแกนนี้'
@@ -3132,19 +3266,6 @@ async function loadPlayers() {
         return loadPlayers();
       }
     }
-    nationalitySelect.disabled = !nationalities.length;
-    if (nationalities.length + 1 !== nationalitySelect.options.length ||
-        nationalities.some((name, index) => nationalitySelect.options[index + 1].value !== name)) {
-      nationalitySelect.replaceChildren(new Option('ทุกสัญชาติ', ''), ...nationalities.map(name => new Option(name)));
-    }
-    if (selectedNationality && !nationalities.includes(selectedNationality)) {
-      selectedNationality = '';
-      nationalitySelect.value = '';
-      clearNationality.disabled = true;
-      state.page = 1;
-      return loadPlayers();
-    }
-    nationalitySelect.value = selectedNationality;
 
     state.total = data.total || 0;
     state.totalPages = data.totalPages || 1;
@@ -4360,6 +4481,8 @@ async function loadStaff() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (request.signal.aborted) return;
+    staffNationalityFilter.setOptions(data.nationalities ?? []);
+    staffClubFilter.setOptions(data.clubs ?? []);
 
     stateStaff.total = data.total;
     stateStaff.totalPages = data.totalPages;

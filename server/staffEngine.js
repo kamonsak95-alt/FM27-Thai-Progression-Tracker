@@ -1,4 +1,4 @@
-const { foldSearchText } = require('./searchText');
+const { foldSearchText, getNationalities } = require('./searchText');
 const { getContractEnd, addContractMonths } = require('./contractDates');
 
 const STAFF_ATTR_MAP = {
@@ -493,8 +493,9 @@ function staffWageEstimate(staff, staffList) {
   return { low: wageAt(Math.floor((count - 1) * .25)), high: wageAt(Math.ceil((count - 1) * .75)) };
 }
 
-function filterStaff(staffList, query = {}, skills = []) {
+function filterStaff(staffList, query = {}, skills = [], matchesTeam = null) {
   let result = staffList.filter(s => {
+    if (matchesTeam && !matchesTeam(s)) return false;
     const { category } = resolveStaffRole(s);
     // Unknown free agents may still be hireable; missing role data is not evidence otherwise.
     return category !== 'administration' && (category !== 'unknown' || !s.club);
@@ -502,6 +503,11 @@ function filterStaff(staffList, query = {}, skills = []) {
 
   // Search by name
   const q = foldSearchText(query.q);
+  const clubQuery = foldSearchText(query.club);
+  if (clubQuery) result = result.filter(person => foldSearchText(person.club).includes(clubQuery));
+  if (query.clubExact) result = result.filter(person => person.club?.trim() === query.clubExact);
+  const nationality = (query.nationality || '').trim().toLowerCase();
+  if (nationality) result = result.filter(person => getNationalities(person).some(name => name.toLowerCase() === nationality));
   if (q) {
     result = result.filter(s => foldSearchText(s.name).includes(q) || foldSearchText(s.fullName).includes(q));
   }

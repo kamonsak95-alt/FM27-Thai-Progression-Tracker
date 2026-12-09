@@ -649,6 +649,8 @@ a.btn { text-decoration: none; }
   box-shadow: 0 0 0 2px rgba(133, 171, 218, 0.2);
 }
 
+.form-input.filter-text-input { padding-inline: 12px; text-align: start; }
+
 .btn-clear {
   position: absolute;
   right: 0.75rem;
@@ -776,7 +778,7 @@ a.btn { text-decoration: none; }
   align-items: start;
 }
 .player-filter-grid { grid-template-columns: minmax(240px, 1.35fr) minmax(168px, 1fr); }
-.staff-filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.staff-filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 :is(.player-filter-grid, .staff-filter-grid) .filter-group {
   min-width: 0;
@@ -1283,10 +1285,44 @@ a.btn { text-decoration: none; }
   gap: 0.5rem;
 }
 
-#filter-nationality {
+.nationality-dropdown {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
 }
+.nationality-dropdown > summary {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+  min-height: 40px;
+}
+.nationality-dropdown > summary::-webkit-details-marker { display: none; }
+.nationality-menu {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  inset-block-start: calc(100% + 4px);
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+.nationality-options { max-height: min(240px, 35vh); overflow: auto; margin-block-start: 4px; }
+.nationality-options button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: start;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.nationality-options button:hover,
+.nationality-options button[aria-pressed="true"] { background: var(--border-color); }
 
 #clear-nationality {
   flex: 0 0 36px;
