@@ -1362,7 +1362,7 @@ function initEventListeners() {
       refreshStaffFilters();
     });
   }
-  function resetStaffFilters(preset, replacementRole) {
+  function resetStaffFilters(preset, replacementRole, nationality = '') {
     selectSavedStaffFilter();
     clearTimeout(debounceStaffTimer);
     stateStaff.q = '';
@@ -1371,7 +1371,7 @@ function initEventListeners() {
     staffWage.value = '';
     staffTeamSide.value = '';
     staffClubFilter.value = '';
-    staffNationalityFilter.value = '';
+    staffNationalityFilter.value = nationality;
     staffWage.setCustomValidity('');
     staffTraining.value = '';
     staffTrainingStars.value = '';
@@ -1442,7 +1442,7 @@ function initEventListeners() {
     switchTab('players');
     resetPlayerFilters(button.dataset.squadScout, button.dataset.scoutRole);
   });
-  function resetPlayerFilters(scoutPositions = '', scoutRole = '') {
+  function resetPlayerFilters(scoutPositions = '', scoutRole = '', nationality = '') {
     clearTimeout(debounceTimer);
     selectSavedSearch();
     Object.assign(state, { q: '', pos: scoutPositions || 'ALL', role: scoutRole, natOnly: false, baseline: '', sort: scoutRole ? 'roleScore' : 'ca', order: 'desc', page: 1 });
@@ -1461,8 +1461,8 @@ function initEventListeners() {
       field.value = '';
       field.setCustomValidity('');
     }
-    nationalityInput.value = '';
-    clearNationality.disabled = true;
+    nationalityInput.value = nationality;
+    clearNationality.disabled = !nationality;
     el.filterSearch.value = '';
     el.btnClearSearch.style.display = 'none';
     if (el.checkNatOnly) el.checkNatOnly.checked = false;
@@ -1476,6 +1476,20 @@ function initEventListeners() {
     el.filterSearch.focus();
     loadPlayers();
   }
+  document.getElementById('modal-nat').addEventListener('click', event => {
+    const button = event.target.closest('[data-profile-nationality]');
+    if (!button) return;
+    closePlayerModal();
+    switchTab('players');
+    resetPlayerFilters('', '', button.dataset.profileNationality);
+  });
+  el.staffModalNat.addEventListener('click', event => {
+    const button = event.target.closest('[data-profile-nationality]');
+    if (!button) return;
+    closeStaffModal();
+    switchTab('staff', false);
+    resetStaffFilters('all', null, button.dataset.profileNationality);
+  });
   for (const id of ['btn-career-details', 'btn-player-advanced-filters', 'btn-staff-advanced-filters']) {
     const button = document.getElementById(id);
     const panel = document.getElementById(button.getAttribute('aria-controls'));
@@ -2246,7 +2260,7 @@ let formationPositions = [...squadFormation.formations[formationPreset]];
 let formationRoles = Array(11).fill('');
 let formationDraft = null;
 
-function switchTab(tab) {
+function switchTab(tab, loadStaffResults = true) {
   for (const [key, button, section] of [
     ['players', el.tabBtnPlayers, el.sectionPlayers],
     ['staff', el.tabBtnStaff, el.sectionStaff],
@@ -2260,7 +2274,7 @@ function switchTab(tab) {
   squadSection.hidden = tab !== 'squad';
   if (tab === 'staff') {
     loadStaffOptions().catch(() => showToast('โหลดรายการตัวกรองทีมงานไม่สำเร็จ', true));
-    if (stateStaff.total === 0) loadStaff();
+    if (loadStaffResults && stateStaff.total === 0) loadStaff();
   }
   if (tab === 'squad') loadSquadAnalysis();
 }
@@ -3525,7 +3539,7 @@ const COPY_NAME_BUTTON_HTML = '<span class="copy-icon" aria-hidden="true"><svg w
     divisionLabel.hidden = !division;
     divisionLabel.textContent = division ? `ลีก ${division}` : '';
     document.getElementById('modal-club-details').hidden = ownerClubLabel.hidden && divisionLabel.hidden;
-    document.getElementById('modal-nat').innerHTML = renderPrimaryNationality(player.nat);
+    document.getElementById('modal-nat').innerHTML = renderPrimaryNationality(player.nat, true);
     const birthDate = formatBirthDate(player.birthYear, player.birthDoy);
     document.getElementById('modal-age').textContent = `${player.age} ปี (เกิด ${birthDate || '-'})`;
     const height = document.getElementById('modal-height');
@@ -4201,7 +4215,7 @@ function formatMoneyRange(range, format = formatCurrency) {
   return low === high ? low : `${low}–${high}`;
 }
 
-function renderPrimaryNationality(value) {
+function renderPrimaryNationality(value, clickable = false) {
   const primary = Array.isArray(value) ? value.find(name => typeof name === 'string' && name.trim()) : value;
   const name = typeof primary === 'string' ? primary.trim() : '';
   if (!name) return '–';
@@ -4209,7 +4223,12 @@ function renderPrimaryNationality(value) {
   const code = Object.hasOwn(nationalityFlagCodes, key) ? nationalityFlagCodes[key] : '';
   const flag = code ? `<img class="nationality-flag" src="/vendor/flag-icons/flags/4x3/${code}.svg"
     width="16" height="12" alt="" decoding="async" loading="lazy">` : '';
-  return `<span class="nationality-item">${flag}${escapeHtml(name)}</span>`;
+  const label = escapeHtml(name);
+  if (clickable) {
+    return `<button type="button" class="nationality-item profile-nationality-button"
+      data-profile-nationality="${label}" aria-label="กรองสัญชาติ ${label}">${flag}${label}</button>`;
+  }
+  return `<span class="nationality-item">${flag}${label}</span>`;
 }
 
 function escapeHtml(str) {
@@ -4687,7 +4706,7 @@ async function openStaffModal(id, opener = document.activeElement) {
       el.btnCopyStaffName.classList.remove('copied');
       el.btnCopyStaffName.innerHTML = '<span class="copy-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></span> <span class="copy-label">คัดลอกชื่อ</span>';
     }
-    el.staffModalNat.innerHTML = renderPrimaryNationality(s.nat);
+    el.staffModalNat.innerHTML = renderPrimaryNationality(s.nat, true);
     el.staffModalAge.textContent = [s.age ? `${s.age} ปี` : '', s.birthYear ? `(เกิด ${s.birthYear})` : ''].filter(Boolean).join(' ') || '–';
     if (el.staffModalCA) el.staffModalCA.textContent = s.ca || '-';
     if (el.staffModalPA) el.staffModalPA.textContent = s.pa || '-';
