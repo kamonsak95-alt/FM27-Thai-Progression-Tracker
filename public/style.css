@@ -2532,15 +2532,13 @@ th[aria-sort="descending"] > .table-sort-button::after { content: ' ▼'; font-s
 
 .profile-club-group:not(:has(> :not([hidden]))) { display: none; }
 .profile-nationality { white-space: nowrap; }
-.profile-nationality-button {
+.profile-filter-button {
   background: transparent;
   border: 0;
   padding: 0;
   font: inherit;
   color: var(--accent, #9dc5ef);
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .profile-team-side {

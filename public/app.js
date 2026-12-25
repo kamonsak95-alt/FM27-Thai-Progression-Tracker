@@ -1362,7 +1362,7 @@ function initEventListeners() {
       refreshStaffFilters();
     });
   }
-  function resetStaffFilters(preset, replacementRole, nationality = '') {
+  function resetStaffFilters(preset, replacementRole, { nationality = '', club = '' } = {}) {
     selectSavedStaffFilter();
     clearTimeout(debounceStaffTimer);
     stateStaff.q = '';
@@ -1370,7 +1370,8 @@ function initEventListeners() {
     el.btnClearStaffSearch.style.display = 'none';
     staffWage.value = '';
     staffTeamSide.value = '';
-    staffClubFilter.value = '';
+    staffClubFilter.value = club;
+    staffClubFilter.exact = true;
     staffNationalityFilter.value = nationality;
     staffWage.setCustomValidity('');
     staffTraining.value = '';
@@ -1442,7 +1443,7 @@ function initEventListeners() {
     switchTab('players');
     resetPlayerFilters(button.dataset.squadScout, button.dataset.scoutRole);
   });
-  function resetPlayerFilters(scoutPositions = '', scoutRole = '', nationality = '') {
+  function resetPlayerFilters(scoutPositions = '', scoutRole = '', { nationality = '', club = '' } = {}) {
     clearTimeout(debounceTimer);
     selectSavedSearch();
     Object.assign(state, { q: '', pos: scoutPositions || 'ALL', role: scoutRole, natOnly: false, baseline: '', sort: scoutRole ? 'roleScore' : 'ca', order: 'desc', page: 1 });
@@ -1456,7 +1457,8 @@ function initEventListeners() {
     renderDivisionOptions();
     footFilter.value = '';
     playerTeamSide.value = '';
-    playerClubFilter.value = '';
+    playerClubFilter.value = club;
+    playerClubFilter.exact = true;
     for (const field of transferFilters.values()) {
       field.value = '';
       field.setCustomValidity('');
@@ -1476,19 +1478,19 @@ function initEventListeners() {
     el.filterSearch.focus();
     loadPlayers();
   }
-  document.getElementById('modal-nat').addEventListener('click', event => {
-    const button = event.target.closest('[data-profile-nationality]');
+  el.modal.addEventListener('click', event => {
+    const button = event.target.closest('[data-profile-nationality], [data-profile-club]');
     if (!button) return;
     closePlayerModal();
     switchTab('players');
-    resetPlayerFilters('', '', button.dataset.profileNationality);
+    resetPlayerFilters('', '', { nationality: button.dataset.profileNationality, club: button.dataset.profileClub });
   });
-  el.staffModalNat.addEventListener('click', event => {
-    const button = event.target.closest('[data-profile-nationality]');
+  el.staffModal.addEventListener('click', event => {
+    const button = event.target.closest('[data-profile-nationality], [data-profile-club]');
     if (!button) return;
     closeStaffModal();
     switchTab('staff', false);
-    resetStaffFilters('all', null, button.dataset.profileNationality);
+    resetStaffFilters('all', null, { nationality: button.dataset.profileNationality, club: button.dataset.profileClub });
   });
   for (const id of ['btn-career-details', 'btn-player-advanced-filters', 'btn-staff-advanced-filters']) {
     const button = document.getElementById(id);
@@ -3526,7 +3528,7 @@ const COPY_NAME_BUTTON_HTML = '<span class="copy-icon" aria-hidden="true"><svg w
     document.getElementById('modal-position-pitch').innerHTML = renderProfilePitch(player.pos, naturalPositions);
     document.getElementById('modal-positions').open = !window.matchMedia('(max-width: 600px)').matches;
     const club = player.club?.trim();
-    document.getElementById('modal-club').textContent = club || 'ไร้สังกัด';
+    document.getElementById('modal-club').innerHTML = club ? renderProfileClub(club) : 'ไร้สังกัด';
     const teamSide = document.getElementById('modal-team-side');
     teamSide.textContent = `${club ? 'ทีม' : 'นักเตะ'}${player.gender === 1 ? 'หญิง' : 'ชาย'}`;
     teamSide.hidden = false;
@@ -4215,6 +4217,12 @@ function formatMoneyRange(range, format = formatCurrency) {
   return low === high ? low : `${low}–${high}`;
 }
 
+function renderProfileClub(club) {
+  const label = escapeHtml(club);
+  return `<button type="button" class="profile-filter-button"
+    data-profile-club="${label}" aria-label="กรองสโมสร ${label}">${label}</button>`;
+}
+
 function renderPrimaryNationality(value, clickable = false) {
   const primary = Array.isArray(value) ? value.find(name => typeof name === 'string' && name.trim()) : value;
   const name = typeof primary === 'string' ? primary.trim() : '';
@@ -4225,7 +4233,7 @@ function renderPrimaryNationality(value, clickable = false) {
     width="16" height="12" alt="" decoding="async" loading="lazy">` : '';
   const label = escapeHtml(name);
   if (clickable) {
-    return `<button type="button" class="nationality-item profile-nationality-button"
+    return `<button type="button" class="nationality-item profile-filter-button"
       data-profile-nationality="${label}" aria-label="กรองสัญชาติ ${label}">${flag}${label}</button>`;
   }
   return `<span class="nationality-item">${flag}${label}</span>`;
@@ -4721,8 +4729,9 @@ async function openStaffModal(id, opener = document.activeElement) {
     el.staffModalRole.className = `badge ${catClass}`;
     el.staffModalRole.textContent = `${s.roleTh} (${s.roleEn})`;
 
-    el.staffModalClub.hidden = !s.club;
-    el.staffModalClub.textContent = s.club || '';
+    const club = s.club?.trim();
+    el.staffModalClub.hidden = !club;
+    el.staffModalClub.innerHTML = club ? renderProfileClub(club) : '';
     teamSide.textContent = s.teamSide === 'women' ? 'ทีมหญิง' : 'ทีมชาย';
     teamSide.hidden = !s.teamSide;
 
